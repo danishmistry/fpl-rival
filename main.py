@@ -1,0 +1,120 @@
+﻿from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+import asyncio
+
+from adapters.fpl import FPLAdapter
+from engine.free_transfers import calc_free_transfers
+from engine.predictor import predict_moves
+
+app = FastAPI(title="FPL Rival Engine MVP")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET"],
+    allow_headers=["*"],
+)
+
+fpl = FPLAdapter()
+
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+@app.get("/")
+async def read_index():
+    return FileResponse("static/index.html")
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+@app.get("/api/entries/{entry_id}/leagues")
+async def get_entry_leagues(entry_id: int):
+    try:
+        summary = await fpl.get_entry_summary(entry_id)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"FPL API error: {e}")
+
+    classic_leagues = summary.get("leagues", {}).get("classic", [])
+    return {
+        "entry_id": entry_id,
+        "team_name": summary.get("name"),
+        "manager_name": f"{summary.get('player_first_name', '')} {summary.get('player_last_name', '')}".strip(),
+        "current_gw": summary.get("current_event"),
+        "leagues": [
+            {
+                "id": l["id"],
+                "name": l["name"],
+                "rank": l.get("entry_rank"),
+                "league_type": l.get("league_type"),
+            }
+            for l in classic_leagues
+        ],
+    }
+
+@app.get("/api/leagues/{league_id}")
+async def get_league_dashboard(
+    league_id: int,
+    target_gw: int = Query(default=17, ge=2, le=38),
+):
+    try:
+        bootstrap, standings = await asyncio.gather(
+            fpl.get_bootstrap(),
+            fpl.get_league_standings(league_id),
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"FPL API error: {e}")
+
+    elements = bootstrap.get("elements", [])
+    current_gw = next(
+        (e["id"] for e in bootstrap.get("events", []) if e.get("is_current")),
+        None,
+    )
+    elements_by_id = {p["id"]: p for p in elements}
+    player_map = {p["id"]: p["web_name"] for p in elements}
+    results = standings.get("standings", {}).get("results", [])
+
+    picks_gw = max(1, target_gw - 1)
+
+    async def enrich_team(r: dict):
+        entry_id = r["entry"]
+        history, transfers, picks_data = await asyncio.gather(
+            fpl.get_entry_history(entry_id),
+            fpl.get_entry_transfers(entry_id),
+            fpl.get_entry_picks(entry_id, picks_gw),
+        )
+        chips = history.get("chips", [])
+        fts = calc_free_transfers(chips, transfers, target_gw=target_gw)
+        picks = picks_data.get("picks", [])
+        bank = (picks_data.get("entry_history") or {}).get("bank", 0)
+        predicted = predict_moves(picks, elements_by_id, bank=bank, max_moves=max(fts, 3))
+
+        return {
+            "id": str(entry_id),
+            "name": r["entry_name"],
+            "manager": r["player_name"],
+            "totalPoints": r["total"],
+            "gwPoints": r["event_total"],
+            "fts": fts,
+            "chips": [f"{c['name']} (GW{c['event']})" for c in chips],
+            "predictedMoves": predicted,
+		"squad": [elements_by_id[p["element"]]["web_name"] for p in picks if p["element"] in elements_by_id],
+            "transfers": [
+                {
+                    "event": t["event"],
+                    "in": player_map.get(t["element_in"], f"#{t['element_in']}"),
+                    "out": player_map.get(t["element_out"], f"#{t['element_out']}"),
+                }
+                for t in transfers
+            ],
+        }
+
+    teams = await asyncio.gather(*(enrich_team(r) for r in results[:20]))
+    return {
+        "league_id": league_id,
+        "league_name": standings.get("league", {}).get("name"),
+        "target_gw": target_gw,
+        "current_gw": current_gw,
+        "teams": teams,
+    }

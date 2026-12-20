@@ -1,0 +1,546 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FPL Rival Engine</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #131a2a;
+      --border: #232f46;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 24px; max-width: 1200px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
+    h1 { font-size: 1.5rem; font-weight: 700; }
+    h1 span { color: var(--accent); }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    label.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; color: var(--muted); }
+    input[type="text"], input[type="number"], select {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 8px 10px; border-radius: 8px; font-size: 0.9rem;
+    }
+    #myTeamInput { width: 220px; }
+    #targetGw { width: 80px; }
+    #leagueSelect { min-width: 220px; max-width: 300px; }
+    .toggle-pill {
+      display: inline-flex; align-items: center; gap: 6px; margin-top: 16px;
+      background: rgba(251, 191, 36, 0.1); border: 1px solid rgba(251, 191, 36, 0.35);
+      color: var(--amber); padding: 8px 12px; border-radius: 8px; font-size: 0.82rem; cursor: pointer;
+    }
+    button {
+      background: var(--accent); color: #0b0f19; font-weight: 600; border: none; margin-top: 16px;
+      padding: 9px 16px; border-radius: 8px; cursor: pointer; font-size: 0.9rem;
+    }
+    button:hover { opacity: 0.9; }
+    .status { font-size: 0.85rem; color: var(--muted); margin-bottom: 16px; }
+    .status.error { color: var(--rose); }
+    .grid { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; border: 1px solid var(--border); }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); font-size: 0.9rem; vertical-align: top; }
+    th { background: #182135; color: var(--muted); font-weight: 600; text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.05em; }
+    tr:last-child td { border-bottom: none; }
+    .is-me { background: rgba(56, 189, 248, 0.06); }
+    .manager-name { font-weight: 600; color: var(--text); }
+    .manager-sub { font-size: 0.8rem; color: var(--muted); }
+    .ft-badge {
+      display: inline-block; padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 0.85rem;
+      background: rgba(56, 189, 248, 0.15); color: var(--accent);
+    }
+    .ft-high { background: rgba(52, 211, 153, 0.15); color: var(--green); }
+    .chip { display: inline-block; background: rgba(251, 191, 36, 0.15); color: var(--amber); padding: 2px 8px; border-radius: 6px; font-size: 0.75rem; margin: 2px 4px 2px 0; }
+    .locked-badge {
+      display: inline-block; padding: 4px 10px; border-radius: 6px; font-size: 0.78rem;
+      background: rgba(148, 163, 184, 0.15); color: var(--muted); border: 1px dashed var(--border);
+    }
+    .pred-item { font-size: 0.8rem; line-height: 1.5; margin-bottom: 4px; }
+    .pred-reason { color: var(--rose); font-size: 0.72rem; margin-left: 4px; }
+    .tx-list { font-size: 0.8rem; color: var(--muted); line-height: 1.5; }
+.th-help-btn {
+   display: inline-flex; align-items: center; justify-content: center;
+   width: 16px; height: 16px; border-radius: 50%; margin-left: 5px; margin-top: 0;
+   padding: 0; font-size: 0.68rem; font-weight: 700; line-height: 1;
+   background: rgba(56, 189, 248, 0.15); color: var(--accent);
+   border: 1px solid rgba(56, 189, 248, 0.4); cursor: pointer; vertical-align: middle;
+ }
+ .th-help-btn:hover { background: var(--accent); color: #0b0f19; }
+.helper-panel {
+      display: none; background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; font-size: 0.85rem; line-height: 1.6;
+    }
+    .helper-panel.open { display: block; }
+    .helper-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px; margin-top: 12px;
+    }
+    .helper-item strong { color: var(--text); display: block; margin-bottom: 2px; }
+    .helper-item span { color: var(--muted); font-size: 0.8rem; }  
+.hit-badge {
+   display: inline-block; padding: 1px 6px; border-radius: 4px; margin-left: 5px;
+   font-size: 0.7rem; font-weight: 700;
+   background: rgba(251, 115, 133, 0.18); color: var(--rose); border: 1px solid rgba(251, 115, 133, 0.4);
+ }
+.h2h-btn {
+   padding: 4px 10px; border-radius: 6px; font-size: 0.72rem; font-weight: 600;
+   background: rgba(56, 189, 248, 0.12); color: var(--accent);
+   border: 1px solid rgba(56, 189, 248, 0.35); cursor: pointer; margin-top: 6px;
+ }
+ .h2h-btn:hover { background: var(--accent); color: #0b0f19; }
+ .h2h-btn.active { background: var(--accent); color: #0b0f19; }
+ .h2h-close {
+   float: right; background: transparent; border: none; color: var(--muted);
+   font-size: 0.85rem; cursor: pointer; padding: 2px 6px;
+ }
+ .h2h-close:hover { color: var(--text); }
+ .h2h-grid {
+   display: grid; grid-template-columns: 1fr 1fr;
+   gap: 16px; margin-top: 12px;
+ }
+ @media (max-width: 700px) { .h2h-grid { grid-template-columns: 1fr; } }
+ .h2h-col {
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .h2h-col.you {
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+    }
+    .h2h-col.rival {
+      background: rgba(244, 63, 94, 0.08);
+      border: 1px solid rgba(244, 63, 94, 0.45);
+    }
+    .h2h-col strong { display: block; margin-bottom: 10px; font-size: 0.9rem; color: var(--text); }
+    .h2h-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .h2h-tag {
+      padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 4px;
+    }
+    .h2h-tag.shared {
+      background: rgba(56, 189, 248, 0.16); color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+    }
+    .h2h-tag.diff {
+      background: rgba(244, 63, 94, 0.14); color: #fb7185;
+      border: 1px solid rgba(244, 63, 94, 0.35);
+    }
+    .h2h-col.you .h2h-tag.diff {
+      background: rgba(16, 185, 129, 0.18); color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.45);
+    }
+ .h2h-tag.diff {
+   background: rgba(244, 63, 94, 0.14); color: #fb7185;
+   border: 1px solid rgba(244, 63, 94, 0.35);
+ }
+ .h2h-tag .new-pill {
+   font-size: 0.65rem; background: var(--accent); color: #0b0f19;
+   padding: 1px 4px; border-radius: 4px; font-weight: 800;
+ }
+#h2hPanel button[onclick*="closeH2H"],
+.h2h-close {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #cbd5e1;
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+#h2hPanel button[onclick*="closeH2H"]:hover,
+.h2h-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #f8fafc;
+}
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>FPL <span>Rival Engine</span></h1>
+      <div class="manager-sub" id="leagueTitle">Enter your FPL Team ID or paste your team URL to get started</div>
+    </div>
+    <div class="controls">
+      <label class="field">
+<span>Team ID <button class="th-help-btn" type="button" title="Where to find your FPL Team ID" onclick="toggleTeamIdHelper()">?</button></span>
+      <input id="myTeamInput" type="text" placeholder="e.g. 1234567 or paste FPL URL" required />
+      </label>
+      <label class="field">
+        Target GW
+        <input id="targetGw" type="number" min="2" max="38" value="17" />
+      </label>
+      <button onclick="findMyLeagues()">Find My Leagues</button>
+    </div>
+  </header>
+
+  <div class="controls" id="leagueBar" style="margin-bottom: 16px; display: none;">
+    <label class="field">
+      Select Mini-League
+      <select id="leagueSelect" onchange="loadSelectedLeague()"></select>
+    </label>
+<label class="field">
+      Search Rivals
+      <input id="rivalSearch" type="text" placeholder="Team or manager name..." oninput="renderTable()" style="width: 200px;" />
+    </label>
+    <label class="toggle-pill">
+      <input id="revealSelf" type="checkbox" onchange="renderTable()" />
+      Self-Scout (Pro)
+    </label>
+    <button onclick="loadSelectedLeague()">Refresh League</button>
+  </div>
+
+<div class="helper-panel" id="teamIdHelper">
+  <div style="color: var(--text); font-weight: 600; margin-bottom: 6px;">
+    How to find your FPL Team ID
+  </div>
+  <ol style="color: var(--muted); margin: 0 0 8px 18px; padding: 0;">
+    <li>Log in to <strong>fantasy.premierleague.com</strong> in a web browser (desktop or phone—the official app doesn't show the ID directly).</li>
+    <li>Open the <strong>Points</strong> tab (or click <strong>Gameweek History</strong> / <strong>Transfer History</strong> under <strong>Pick Team</strong>).</li>
+    <li>Check the URL in your browser's address bar—your Team ID is the number right after <strong>/entry/</strong>:
+      <br/><code>fantasy.premierleague.com/entry/<strong style="color: var(--accent);">123456</strong>/event/1</code>
+    </li>
+  </ol>
+  <div style="color: var(--muted); font-size: 0.8rem;">
+    You can paste either just the number (<code>123456</code>) or the entire URL into the box below.
+  </div>
+</div>
+<div class="helper-panel" id="helperPanel">
+    <div style="color: var(--text); font-weight: 600; margin-bottom: 4px;">
+      How the v1 Rival Transfer Predictor scores moves
+    </div>
+    <div style="color: var(--muted);">
+      For each rival, the engine checks their latest squad for weak links and pairs each one with the highest-scoring
+      same-position replacement they don't already own (within their bank + £1.5m flexibility).
+    </div>
+    <div class="helper-grid">
+      <div class="helper-item">
+        <strong>Injured / Out & Doubt</strong>
+        <span>Flags players marked unavailable (injured, suspended, or <75% chance of playing next round).</span>
+      </div>
+      <div class="helper-item">
+        <strong>Cold form</strong>
+        <span>Recent points-per-game average below 2.0 (major weak link) or 3.5 (minor).</span>
+      </div>
+      <div class="helper-item">
+        <strong>Heavy sales</strong>
+        <span>High transfers-out volume this gameweek (30k–100k+ managers selling).</span>
+      </div>
+      <div class="helper-item">
+        <strong>Upgrade</strong>
+        <span>No obvious injury or cold-form flag—just the best value/momentum swap available at that position.</span>
+      </div>
+      <div class="helper-item">
+        <strong>Banked FTs (Free Transfers)</strong>
+        <span>Calculated exact to the 5-FT cap; Wildcard and Free Hit preserve your banked transfers.</span>
+      </div>
+      <div class="helper-item">
+        <strong>Ranked Moves & -4 Hits</strong>
+        <span>Predicted moves are ranked by likelihood. Any move beyond a rival's banked FTs is tagged <b>-4 hit</b> because it would cost 4 points to make this gameweek.</span>
+      </div>
+<div class="helper-item">
+        <strong>Self-Scout (Pro)</strong>
+        <span>By default, your own predicted moves stay hidden so you don't bias your transfers. Toggle it on to see how predictable you look to rivals.</span>
+      </div>
+   </div>
+      </div>
+    </div>
+  </div>  
+<div class="status" id="status">Team ID is required to discover your leagues.</div>
+
+  <table class="grid">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Team / Manager</th>
+        <th>GW Pts</th>
+        <th>Total</th>
+        <th>Banked FTs</th>
+        <th>
+       Predicted Moves (v1)
+       <button class="th-help-btn" type="button" title="How predicted moves work" onclick="toggleHelper()">?</button>
+     </th>
+        <th>Chips Used</th>
+        <th>Recent Transfers</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+<div class="helper-panel" id="h2hPanel">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+      <div id="h2hTitle" style="color: var(--text); font-weight: 600;">
+        Head-to-Head Differential Check
+      </div>
+      <button class="h2h-close" type="button" onclick="closeH2H()">✕ Close</button>
+    </div>
+    <div class="h2h-grid" id="h2hBody"></div>
+  </div>
+  <script>
+function toggleHelper() {
+      const panel = document.getElementById('helperPanel');
+      const isOpening = !panel.classList.contains('open');
+      panel.classList.toggle('open');
+      if (isOpening) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+function toggleTeamIdHelper() {
+   const panel = document.getElementById('teamIdHelper');
+   const isOpening = !panel.classList.contains('open');
+   panel.classList.toggle('open');
+   if (isOpening) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+ }
+let h2hRivalId = null;
+    let h2hMode = 'actual';
+
+    function closeH2H() {
+      document.getElementById('h2hPanel').classList.remove('open');
+    }
+
+    function setH2HMode(mode) {
+      h2hMode = mode;
+      if (h2hRivalId) renderH2H();
+    }
+
+    function buildPredictedSquad(team) {
+      const squad = [...(team.squad || [])];
+      const added = new Set();
+      // Only apply free transfers (within banked FTs) for the predicted lineup
+      const moves = (team.predictedMoves || []).slice(0, team.fts || 0);
+      for (const m of moves) {
+        const idx = squad.indexOf(m.out);
+        if (idx !== -1) {
+          squad[idx] = m.in;
+          added.add(m.in);
+        }
+      }
+      return { squad, added };
+    }
+
+  function getSelectedGw() {
+      const gwInput = document.getElementById('targetGw');
+      return gwInput ? Number(gwInput.value) : Number(cachedData?.target_gw || lastData?.target_gw || 0);
+    }
+
+    function openH2H(rivalId) {
+      h2hRivalId = rivalId;
+      const currentGw = Number(lastData?.current_gw || lastData?.currentGw || 0);
+      const selectedGw = getSelectedGw();
+      h2hMode = (selectedGw && currentGw && selectedGw > currentGw) ? 'predicted' : 'actual';
+
+      renderH2H();
+      const panel = document.getElementById('h2hPanel');
+      panel.classList.add('open');
+      setTimeout(() => panel.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    }
+
+   function renderH2H() {
+      const me = (lastData?.teams || []).find(x => String(x.id) === String(activeTeamId));
+      const rival = (lastData?.teams || []).find(x => String(x.id) === String(h2hRivalId));
+      if (!me || !rival || !me.squad || !rival.squad) return;
+
+     const currentGw = Number(lastData?.current_gw || 0);
+      const selectedGw = Number(getSelectedGw() || lastData?.target_gw || 0);
+      const gwNum = selectedGw || currentGw;
+      const isPred = currentGw > 0 ? (gwNum > currentGw) : false;
+
+      const myData = isPred ? buildPredictedSquad(me) : { squad: me.squad, added: new Set() };
+      const rivalData = isPred ? buildPredictedSquad(rival) : { squad: rival.squad, added: new Set() };
+
+      const mySet = new Set(myData.squad);
+      const rivalSet = new Set(rivalData.squad);
+
+      const renderTags = (squad, otherSet, addedSet) => {
+        const diffs = squad.filter(p => !otherSet.has(p));
+        const shared = squad.filter(p => otherSet.has(p));
+        const tagHtml = (p, cls) =>
+          `<span class="h2h-tag ${cls}">${p}${addedSet.has(p) ? '<span class="new-pill">NEW</span>' : ''}</span>`;
+        return diffs.map(p => tagHtml(p, 'diff')).join('') + shared.map(p => tagHtml(p, 'shared')).join('');
+      };
+
+      const modeLabel = isPred ? `GW${gwNum} Predicted` : `GW${gwNum} Actual`;
+
+      document.getElementById('h2hTitle').innerHTML =
+        `H2H (${modeLabel}): <span style="color: #34d399;">${me.name}</span> vs <span style="color: #fb7185;">${rival.name}</span>`;
+     
+      const myDiffCount = myData.squad.filter(p => !rivalSet.has(p)).length;
+      const rivalDiffCount = rivalData.squad.filter(p => !mySet.has(p)).length;
+      const sharedCount = myData.squad.filter(p => rivalSet.has(p)).length;
+
+      document.getElementById('h2hBody').innerHTML = `
+        <div class="h2h-col you">
+          <strong>${me.name} (You) — <span style="color:#6ee7b7;">${myDiffCount} Diff</span> / <span style="color:#7dd3fc;">${sharedCount} Shared</span></strong>
+          <div class="h2h-tags">${renderTags(myData.squad, rivalSet, myData.added)}</div>
+        </div>
+        <div class="h2h-col rival">
+          <strong>${rival.name} — <span style="color:#fb7185;">${rivalDiffCount} Diff</span> / <span style="color:#7dd3fc;">${sharedCount} Shared</span></strong>
+          <div class="h2h-tags">${renderTags(rivalData.squad, mySet, rivalData.added)}</div>
+        </div>
+      `;
+    }
+      let activeTeamId = null;
+let cachedData = null;
+
+    function extractTeamId(raw) {
+      const cleaned = raw.trim();
+      const urlMatch = cleaned.match(/\/entry\/(\d+)/);
+      if (urlMatch) return urlMatch[1];
+      const numMatch = cleaned.match(/^\d+$/);
+      if (numMatch) return numMatch[0];
+      return null;
+    }
+
+    async function findMyLeagues() {
+      const raw = document.getElementById('myTeamInput').value;
+      const status = document.getElementById('status');
+      const leagueBar = document.getElementById('leagueBar');
+      const select = document.getElementById('leagueSelect');
+      const tbody = document.getElementById('tbody');
+
+      status.classList.remove('error');
+      const teamId = extractTeamId(raw);
+      if (!teamId) {
+        status.classList.add('error');
+        status.textContent = 'Please enter a valid FPL Team ID (digits) or paste your FPL team URL.';
+        return;
+      }
+
+      activeTeamId = teamId;
+      status.textContent = `Looking up leagues for team #${teamId}...`;
+      tbody.innerHTML = '';
+
+      try {
+        const res = await fetch(`http://127.0.0.1:8000/api/entries/${teamId}/leagues`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+	
+        if (!data.leagues.length) {
+          status.textContent = `No classic leagues found for ${data.team_name || 'team #' + teamId}.`;
+          return;
+        }
+
+        const sorted = [...data.leagues].sort((a, b) => {
+          if (a.league_type === b.league_type) return 0;
+          return a.league_type === 'x' ? -1 : 1;
+        });
+
+        select.innerHTML = sorted.map(l => {
+          const tag = l.league_type === 'x' ? 'Mini-League' : 'Global';
+          return `<option value="${l.id}">${l.name} (${tag} • #${l.rank ?? '-'})</option>`;
+        }).join('');
+
+        leagueBar.style.display = 'flex';
+        document.getElementById('leagueTitle').textContent =
+          `${data.team_name} (${data.manager_name}) • Pick a league below`;
+
+        await loadSelectedLeague();
+      } catch (err) {
+        status.classList.add('error');
+        status.textContent = `Error finding leagues: ${err.message}. Make sure "fastapi dev main.py" is running.`;
+      }
+    }
+
+    async function loadSelectedLeague() {
+      const leagueId = document.getElementById('leagueSelect').value;
+      const targetGw = document.getElementById('targetGw').value;
+      const status = document.getElementById('status');
+      const tbody = document.getElementById('tbody');
+
+      if (!leagueId) return;
+      status.classList.remove('error');
+      status.textContent = 'Fetching live FPL data & scoring rival moves...';
+      tbody.innerHTML = '';
+
+      try {
+        const res = await fetch(`http://127.0.0.1:8000/api/leagues/${leagueId}?target_gw=${targetGw}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        cachedData = await res.json();
+lastData = cachedData;
+        if (h2hRivalId) renderH2H();
+
+        document.getElementById('leagueTitle').textContent =
+          `${cachedData.league_name || 'League ' + cachedData.league_id} • Heading into GW${cachedData.target_gw}`;
+        status.textContent = `Loaded ${cachedData.teams.length} managers with predicted moves.`;
+        renderTable();
+      } catch (err) {
+        status.classList.add('error');
+        status.textContent = `Error: ${err.message}. Make sure "fastapi dev main.py" is running.`;
+      }
+    }
+
+    function renderTable() {
+      if (!cachedData) return;
+      const revealSelf = document.getElementById('revealSelf').checked;
+      const query = (document.getElementById('rivalSearch')?.value || '').trim().toLowerCase();
+      const tbody = document.getElementById('tbody');
+      const status = document.getElementById('status');
+
+      const ranked = cachedData.teams.map((t, i) => ({ team: t, rank: i + 1 }));
+      const filtered = query
+        ? ranked.filter(({ team }) =>
+            team.name.toLowerCase().includes(query) ||
+            team.manager.toLowerCase().includes(query)
+          )
+        : ranked;
+lastData = cachedData;
+
+      status.textContent = query
+        ? `Showing ${filtered.length} of ${cachedData.teams.length} managers matching "${query}".`
+        : `Loaded ${cachedData.teams.length} managers with predicted moves.`;
+
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="8" class="manager-sub">No rivals match "${query}".</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(({ team: t, rank }) => {
+        const isMe = activeTeamId && String(t.id) === String(activeTeamId);
+        const hideMoves = isMe && !revealSelf;
+
+        const ftClass = t.fts >= 3 ? 'ft-badge ft-high' : 'ft-badge';
+        const chipsHtml = t.chips.length
+          ? t.chips.map(c => `<span class="chip">${c}</span>`).join('')
+          : '<span class="manager-sub">None</span>';
+
+       let predHtml;
+        if (hideMoves) {
+          predHtml = '<span class="locked-badge">Hidden (Rival-Only Mode)</span>';
+        } else if ((t.predictedMoves || []).length) {
+          predHtml = t.predictedMoves.map((m, idx) => {
+            const hitTag = idx >= t.fts ? '<span class="hit-badge">-4 hit</span>' : '';
+            return `<div class="pred-item">${m.out} → <strong>${m.in}</strong><span class="pred-reason">[${m.reason}]</span>${hitTag}</div>`;
+          }).join('');
+        } else {
+          predHtml = '<span class="manager-sub">No weak links</span>';
+        }
+
+        const recentTx = t.transfers.slice(0, 5)
+          .map(tx => `GW${tx.event}: ${tx.out} → <strong>${tx.in}</strong>`).join('<br/>')
+          || '<span class="manager-sub">None</span>';
+
+        return `
+          <tr class="${isMe ? 'is-me' : ''}">
+            <td>${rank}</td>
+            <td>
+              <div class="manager-name">${t.name}${isMe ? ' (You)' : ''}</div>
+              <div class="manager-sub">${t.manager} (#${t.id})</div>
+${String(t.id) !== String(activeTeamId) ? `<button class="h2h-btn" type="button" onclick="openH2H('${t.id}')">vs You (H2H)</button>` : ''}
+            </td>
+            <td>${t.gwPoints}</td>
+            <td><strong>${t.totalPoints}</strong></td>
+            <td><span class="${ftClass}">${t.fts} FT</span></td>
+            <td>${predHtml}</td>
+            <td>${chipsHtml}</td>
+            <td class="tx-list">${recentTx}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+  </script>
+</body>
+</html>
