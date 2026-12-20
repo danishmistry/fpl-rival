@@ -12,7 +12,7 @@ app = FastAPI(title="FPL Rival Engine MVP")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["https://fpl-rival.onrender.com"],
     allow_methods=["GET"],
     allow_headers=["*"],
 )
