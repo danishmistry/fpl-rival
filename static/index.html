@@ -415,7 +415,7 @@ let cachedData = null;
       tbody.innerHTML = '';
 
       try {
-        const res = await fetch(`http://127.0.0.1:8000/api/entries/${teamId}/leagues`);
+        const res = await fetch(`/api/entries/${teamId}/leagues`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
 	
@@ -457,7 +457,7 @@ let cachedData = null;
       tbody.innerHTML = '';
 
       try {
-        const res = await fetch(`http://127.0.0.1:8000/api/leagues/${leagueId}?target_gw=${targetGw}`);
+        const res = await fetch(`/api/leagues/${leagueId}?target_gw=${targetGw}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         cachedData = await res.json();
 lastData = cachedData;
