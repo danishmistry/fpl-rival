@@ -238,7 +238,7 @@
       <input id="rivalSearch" type="text" placeholder="Team or manager name..." oninput="renderTable()" style="width: 200px;" />
     </label>
     <label class="toggle-pill">
-      <input id="revealSelf" type="checkbox" onchange="renderTable()" />
+      <input id="revealSelf" type="checkbox" onchange="renderTable(); if (h2hRivalId) renderH2H();" />
       Self-Scout (Pro)
     </label>
     <button onclick="loadSelectedLeague()">Refresh League</button>
@@ -398,7 +398,8 @@ let h2hRivalId = null;
       const gwNum = selectedGw || currentGw;
       const isPred = currentGw > 0 ? (gwNum > currentGw) : false;
 
-      const myData = isPred ? buildPredictedSquad(me) : { squad: me.squad, added: new Set() };
+      const revealSelf = document.getElementById('revealSelf').checked;
+      const myData = (isPred && revealSelf) ? buildPredictedSquad(me) : { squad: me.squad, added: new Set() };
       const rivalData = isPred ? buildPredictedSquad(rival) : { squad: rival.squad, added: new Set() };
 
       const mySet = new Set(myData.squad);
