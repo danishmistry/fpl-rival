@@ -163,7 +163,17 @@
 .table-wrap {
   width: 100%;
   overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  overflow-y: visible;
+  touch-action: pan-x pan-y;
+}
+
+.site-footer {
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--muted);
 }
 
 @media (max-width: 640px) {
@@ -569,5 +579,8 @@ ${String(t.id) !== String(activeTeamId) ? `<button class="h2h-btn" type="button"
       }).join('');
     }
   </script>
+  <footer class="site-footer">
+    Unofficial tool. Uses public Fantasy Premier League data and is not affiliated with or endorsed by the Premier League.
+  </footer>
 </body>
 </html>
