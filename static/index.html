@@ -213,6 +213,7 @@
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 16px;
   align-items: start;
+  margin-top: 12px;
 }
 
 @media (max-width: 768px) {
@@ -612,19 +613,42 @@ let h2hRivalId = null;
           isNew: p.is_new,
         })).join('')}</div>`;
       }
-    } else {
+   } else {
+      const allowNewBadges = usePredictedLineup;
       const toNodeObj = (name) => ({
         web_name: name,
         element_type: posMap[name] || 3,
-        is_new: dataObj.added.has(name),
+        is_new: allowNewBadges ? dataObj.added.has(name) : false,
       });
-     const grouped = [1, 2, 3, 4].map(t =>
-  squadList.map(toNodeObj).filter(p => p.element_type === t)
-);
+
+      const nodes = Array.from(new Set(squadList)).map(toNodeObj);
+      const gks = nodes.filter(p => p.element_type === 1);
+      const starterGk = gks.slice(0, 1);
+      const benchNodes = gks.slice(1);
+
+      const outfield = nodes.filter(p => p.element_type !== 1);
+      const defs = outfield.filter(p => p.element_type === 2);
+      const restOutfield = outfield.filter(p => p.element_type !== 2);
+
+      const starterDefs = defs.slice(0, Math.min(3, defs.length));
+      const pool = [...defs.slice(starterDefs.length), ...restOutfield];
+      const neededOutfield = Math.max(0, 11 - starterGk.length - starterDefs.length);
+
+      const starters = [...starterGk, ...starterDefs, ...pool.slice(0, neededOutfield)];
+      benchNodes.push(...pool.slice(neededOutfield));
+
+      const grouped = [1, 2, 3, 4].map(t => starters.filter(p => p.element_type === t));
       pitchHtml = grouped
         .filter(g => g.length)
         .map(g => `<div class="pitch-row">${g.map(p => renderPlayerNode(p, { pos: p.element_type, isNew: p.is_new })).join('')}</div>`)
         .join('');
+
+      if (benchNodes.length) {
+        benchHtml = `<div class="bench-strip">${benchNodes.slice(0, 4).map(p => renderPlayerNode(p, {
+          pos: p.element_type,
+          isNew: p.is_new,
+        })).join('')}</div>`;
+      }
     }
 
     return `
