@@ -416,7 +416,7 @@
 </label>
     <label class="field">
         Target GW
-        <select id="targetGw" aria-label="Target Gameweek">
+        <select id="targetGw" aria-label="Target Gameweek" onchange="loadSelectedLeague()">
           <!-- populated dynamically in JS -->
         </select>
       </label>
@@ -477,7 +477,7 @@
       </div>
       <div class="helper-item">
         <strong>Ranked Moves & -4 Hits</strong>
-        <span>Predicted moves are ranked by likelihood. Any move beyond a rival's banked FTs is tagged <b>-4 hit</b> because it would cost 4 points to make this gameweek.</span>
+        <span>Predicted moves are ranked by likelihood. Any move beyond a rival's banked FTs is tagged <b>-4 hit</b> because it would cost 4 points to make this gameweek. The predicted pitch applies all listed moves, including these potential hits.</span>
       </div>
 <div class="helper-item">
         <strong>Self-Scout (Pro)</strong>
@@ -499,7 +499,7 @@
           <th>Total</th>
           <th>Available FTs</th>
           <th>
-            Predicted Moves (v1)
+            <span id="movesHeading">Predicted Moves (v1)</span>
             <button class="th-help-btn" type="button" title="How predicted moves work" onclick="toggleHelper()">?</button>
           </th>
           <th>Chips Used</th>
@@ -565,19 +565,10 @@ function closeH2H() {
       if (h2hRivalId) renderH2H();
     }
 
-    function buildPredictedSquad(team) {
-      const squad = [...(team.squad || [])];
-      const added = new Set();
-      // Only apply free transfers (within banked FTs) for the predicted lineup
-      const moves = (team.predictedMoves || []).slice(0, team.fts || 0);
-      for (const m of moves) {
-        const idx = squad.indexOf(m.out);
-        if (idx !== -1) {
-          squad[idx] = m.in;
-          added.add(m.in);
-        }
-      }
-      return { squad, added };
+    function lineupData(team, predicted) {
+      const lineup = predicted ? team.predicted_lineup : team.actual_lineup;
+      const players = [...(lineup?.starting_xi || []), ...(lineup?.bench || [])];
+      return { lineup, squad: players.map(p => p.id) };
     }
 
   function getSelectedGw() {
@@ -588,7 +579,7 @@ function closeH2H() {
     function openH2H(rivalId) {
       h2hRivalId = rivalId;
       const currentGw = Number(lastData?.current_gw || lastData?.currentGw || 0);
-      const selectedGw = getSelectedGw();
+      const selectedGw = Number(lastData?.target_gw || 0);
       h2hMode = (selectedGw && currentGw && selectedGw > currentGw) ? 'predicted' : 'actual';
 
       renderH2H();
@@ -600,17 +591,15 @@ function closeH2H() {
   function renderH2H() {
   const me = (lastData?.teams || []).find(x => String(x.id) === String(activeTeamId));
   const rival = (lastData?.teams || []).find(x => String(x.id) === String(h2hRivalId));
-  if (!me || !rival || !me.squad || !rival.squad) return;
+  if (!me || !rival) return;
 
-  const currentGw = Number(lastData?.current_gw || 0);
-  const selectedGw = Number(getSelectedGw() || lastData?.target_gw || 0);
-  const gwNum = selectedGw || currentGw;
-  const isPred = currentGw > 0 ? (gwNum > currentGw) : false;
-
+  // Labels and selection mode belong to the loaded response, not the dropdown.
+  const gwNum = Number(lastData.target_gw);
+  const isPred = lastData.is_prediction === true;
   const revealSelf = document.getElementById('revealSelf').checked;
   const showMyPred = isPred && revealSelf;
-  const myData = showMyPred ? buildPredictedSquad(me) : { squad: me.squad, added: new Set() };
-  const rivalData = isPred ? buildPredictedSquad(rival) : { squad: rival.squad, added: new Set() };
+  const myData = lineupData(me, showMyPred);
+  const rivalData = lineupData(rival, isPred);
 
   const mySet = new Set(myData.squad);
   const rivalSet = new Set(rivalData.squad);
@@ -651,9 +640,7 @@ function closeH2H() {
     let benchHtml = '';
     let formationLabel = '';
 
-    const activeLineup = (usePredictedLineup && team.predicted_lineup?.starting_xi?.length)
-      ? team.predicted_lineup
-      : (team.actual_lineup?.starting_xi?.length ? team.actual_lineup : null);
+    const activeLineup = dataObj.lineup;
 
     if (activeLineup) {
       const lineup = activeLineup;
@@ -678,41 +665,8 @@ function closeH2H() {
         })).join('')}</div>`;
       }
     } else {
-      const allowNewBadges = usePredictedLineup;
-      const toNodeObj = (name) => ({
-        web_name: name,
-        element_type: posMap[name] || 3,
-        is_new: allowNewBadges ? dataObj.added.has(name) : false,
-      });
-
-      const nodes = Array.from(new Set(squadList)).map(toNodeObj);
-      const gks = nodes.filter(p => p.element_type === 1);
-      const starterGk = gks.slice(0, 1);
-      const benchNodes = gks.slice(1);
-
-      const outfield = nodes.filter(p => p.element_type !== 1);
-      const defs = outfield.filter(p => p.element_type === 2);
-      const restOutfield = outfield.filter(p => p.element_type !== 2);
-
-      const starterDefs = defs.slice(0, Math.min(3, defs.length));
-      const pool = [...defs.slice(starterDefs.length), ...restOutfield];
-      const neededOutfield = Math.max(0, 11 - starterGk.length - starterDefs.length);
-
-      const starters = [...starterGk, ...starterDefs, ...pool.slice(0, neededOutfield)];
-      benchNodes.push(...pool.slice(neededOutfield));
-
-      const grouped = [1, 2, 3, 4].map(t => starters.filter(p => p.element_type === t));
-      pitchHtml = grouped
-        .filter(g => g.length)
-        .map(g => `<div class="pitch-row">${g.map(p => renderPlayerNode(p, { pos: p.element_type, isNew: p.is_new })).join('')}</div>`)
-        .join('');
-
-      if (benchNodes.length) {
-        benchHtml = `<div class="bench-strip">${benchNodes.slice(0, 4).map(p => renderPlayerNode(p, {
-          pos: p.element_type,
-          isNew: p.is_new,
-        })).join('')}</div>`;
-      }
+      // Never silently substitute last week's actual team for a missing prediction.
+      pitchHtml = '<div class="manager-sub">Lineup unavailable. Refresh League to retry.</div>';
     }
 
     return `
@@ -730,13 +684,16 @@ function closeH2H() {
 
   document.getElementById('h2hBody').innerHTML = `
     <div class="h2h-pitches">
-      ${renderPitchCard(me, `${me.name} (You)`, myData, rivalSet, showMyPred)}
+      ${renderPitchCard(me, `${me.name} (You)${isPred && !showMyPred ? ` · GW${me.actual_gw} actual — Self-Scout off` : ''}`, myData, rivalSet, showMyPred)}
       ${renderPitchCard(rival, rival.name, rivalData, mySet, isPred)}
     </div>
   `;
 }
 let activeTeamId = null;
 let cachedData = null;
+let lastData = null;
+let leagueRequestId = 0;
+let discoveryRequestId = 0;
 
     function extractTeamId(raw) {
       const cleaned = raw.trim();
@@ -791,6 +748,11 @@ function onLeagueChange(leagueId) {
         return;
       }
 
+      const discoveryId = ++discoveryRequestId;
+      ++leagueRequestId;
+      cachedData = lastData = null;
+      resetH2H();
+      leagueBar.style.display = 'none';
       activeTeamId = teamId;
       status.textContent = `Looking up leagues for team #${teamId}...`;
       tbody.innerHTML = '';
@@ -799,6 +761,7 @@ function onLeagueChange(leagueId) {
         const res = await fetch(`/api/entries/${teamId}/leagues`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (discoveryId !== discoveryRequestId) return;
 	
         if (!data.leagues.length) {
           status.textContent = `No classic leagues found for ${data.team_name || 'team #' + teamId}.`;
@@ -822,37 +785,43 @@ function onLeagueChange(leagueId) {
 
         await loadSelectedLeague();
       } catch (err) {
+        if (discoveryId !== discoveryRequestId) return;
         status.classList.add('error');
         status.textContent = `Error finding leagues: ${err.message}. Make sure "fastapi dev main.py" is running.`;
       }
     }
 
     async function loadSelectedLeague() {
+      const requestId = ++leagueRequestId;
       resetH2H();
+      cachedData = lastData = null;
       const leagueId = document.getElementById('leagueSelect').value;
-      const targetGw = document.getElementById('targetGw').value;
+      const targetGw = Number(document.getElementById('targetGw').value);
       const status = document.getElementById('status');
-      const tbody = document.getElementById('tbody');
-
+      document.getElementById('tbody').innerHTML = '';
       if (!leagueId) return;
       status.classList.remove('error');
-      status.textContent = 'Fetching live FPL data & scoring rival moves...';
-      tbody.innerHTML = '';
-
+      status.textContent = `Loading GW${targetGw}...`;
+      document.getElementById('leagueTitle').textContent = `Loading GW${targetGw}...`;
       try {
         const res = await fetch(`/api/leagues/${leagueId}?target_gw=${targetGw}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        cachedData = await res.json();
-lastData = cachedData;
-        if (h2hRivalId) renderH2H();
-
+        const data = await res.json();
+        // A slower request must never overwrite a newer gameweek or league.
+        if (requestId !== leagueRequestId) return;
+        if (Number(data.target_gw) !== targetGw || String(data.league_id) !== String(leagueId)) {
+          throw new Error('Response does not match the selected league/gameweek');
+        }
+        cachedData = lastData = data;
         document.getElementById('leagueTitle').textContent =
-          `${cachedData.league_name || 'League ' + cachedData.league_id} • Heading into GW${cachedData.target_gw}`;
-        status.textContent = `Loaded ${cachedData.teams.length} managers with predicted moves.`;
+          `${data.league_name || 'League ' + data.league_id} • GW${data.target_gw} ${data.is_prediction ? 'Predicted' : 'Actual'}`;
+        document.getElementById('movesHeading').textContent =
+          data.is_prediction ? 'Predicted Moves (v1)' : `Actual Moves (GW${data.target_gw})`;
         renderTable();
       } catch (err) {
+        if (requestId !== leagueRequestId) return;
         status.classList.add('error');
-        status.textContent = `Error: ${err.message}. Make sure "fastapi dev main.py" is running.`;
+        status.textContent = `Error loading GW${targetGw}: ${err.message}. Try Refresh League.`;
       }
     }
 
@@ -874,7 +843,7 @@ lastData = cachedData;
 
       status.textContent = query
         ? `Showing ${filtered.length} of ${cachedData.teams.length} managers matching "${query}".`
-        : `Loaded ${cachedData.teams.length} managers with predicted moves.`;
+        : `Loaded ${cachedData.teams.length} managers • GW${cachedData.target_gw} ${cachedData.is_prediction ? "predicted (all listed moves applied, including hits)" : "actual (current league members shown)"}.`;
 
       if (!filtered.length) {
         tbody.innerHTML = `<tr><td colspan="8" class="manager-sub">No rivals match "${query}".</td></tr>`;
@@ -891,7 +860,11 @@ lastData = cachedData;
           : '<span class="manager-sub">None</span>';
 
        let predHtml;
-        if (hideMoves) {
+        if (!cachedData.is_prediction) {
+          const actualMoves = (t.transfers || []).filter(tx => Number(tx.event) === Number(cachedData.target_gw));
+          predHtml = actualMoves.map(tx => `<div class="pred-item">${tx.out} → <strong>${tx.in}</strong></div>`).join('')
+            || '<span class="manager-sub">No transfers this gameweek</span>';
+        } else if (hideMoves) {
           predHtml = '<span class="locked-badge">Hidden (Rival-Only Mode)</span>';
         } else if ((t.predictedMoves || []).length) {
           predHtml = t.predictedMoves.map((m, idx) => {
@@ -914,8 +887,8 @@ lastData = cachedData;
               <div class="manager-sub">${t.manager} (#${t.id})</div>
 ${String(t.id) !== String(activeTeamId) ? `<button class="h2h-btn" type="button" onclick="openH2H('${t.id}')">vs You (H2H)</button>` : ''}
             </td>
-            <td>${t.gwPoints}</td>
-            <td><strong>${t.totalPoints}</strong></td>
+            <td>${t.gwPoints ?? '—'}</td>
+            <td><strong>${t.totalPoints ?? '—'}</strong></td>
             <td><span class="${ftClass}">${t.fts} FT</span></td>
             <td>${predHtml}</td>
             <td>${chipsHtml}</td>

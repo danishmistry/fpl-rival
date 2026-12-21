@@ -1,8 +1,10 @@
-﻿from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
+﻿from collections import OrderedDict
+import asyncio
+
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-import asyncio
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from adapters.fpl import FPLAdapter
 from engine.free_transfers import calc_free_transfers
@@ -11,18 +13,13 @@ from engine.profiler import profile_manager
 from engine.lineup import predict_lineup
 
 app = FastAPI(title="FPL Rival Engine MVP")
-
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["https://fpl-rival.onrender.com"],
     allow_methods=["GET"],
     allow_headers=["*"],
 )
-
 fpl = FPLAdapter()
-
-from collections import OrderedDict
-
 _PICKS_CACHE: OrderedDict[tuple[int, int], dict] = OrderedDict()
 _PICKS_CACHE_MAX = 2000
 _PICKS_SEM = asyncio.Semaphore(6)
@@ -33,13 +30,11 @@ async def _get_cached_picks(entry_id: int, gw: int, is_finalized: bool) -> dict 
     if is_finalized and key in _PICKS_CACHE:
         _PICKS_CACHE.move_to_end(key)
         return _PICKS_CACHE[key]
-
     try:
         async with _PICKS_SEM:
             data = await fpl.get_entry_picks(entry_id, gw)
     except Exception:
         return None
-
     if is_finalized and isinstance(data, dict):
         _PICKS_CACHE[key] = data
         _PICKS_CACHE.move_to_end(key)
@@ -49,23 +44,19 @@ async def _get_cached_picks(entry_id: int, gw: int, is_finalized: bool) -> dict 
 
 
 async def build_captain_history(
-    entry_id: int,
-    picks_gw: int,
-    current_gw: int,
-    window: int = 3,
-) -> tuple[dict[int, int], int | None]:
-    gws = [gw for gw in range(max(1, picks_gw - window), picks_gw) if gw >= 1]
+    entry_id: int, picks_gw: int, current_gw: int, window: int = 3,
+) -> tuple[dict, int | None]:
+    # Preserve the existing history window: the weeks before picks_gw.
+    gws = list(range(max(1, picks_gw - window), picks_gw))
     if not gws:
         return {}, None
-
-    results = await asyncio.gather(
-        *(_get_cached_picks(entry_id, gw, is_finalized=(gw < current_gw)) for gw in gws)
-    )
-
-    history: dict[int, int] = {}
-    last_captain_id: int | None = None
+    results = await asyncio.gather(*(
+        _get_cached_picks(entry_id, gw, is_finalized=(gw < current_gw))
+        for gw in gws
+    ))
+    history = {}
+    last_captain_id = None
     samples = 0
-
     for gw, data in zip(gws, results):
         picks = (data or {}).get("picks") or []
         if not picks:
@@ -77,20 +68,23 @@ async def build_captain_history(
             history[cid] = history.get(cid, 0) + 1
             if gw == picks_gw - 1:
                 last_captain_id = cid
-
     if samples:
         history["_samples"] = samples
     return history, last_captain_id
 
+
 app.mount("/static", StaticFiles(directory="static"), name="static")
+
 
 @app.get("/")
 async def read_index():
     return FileResponse("static/index.html")
 
+
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+
 
 @app.get("/api/entries/{entry_id}/leagues")
 async def get_entry_leagues(entry_id: int):
@@ -98,47 +92,44 @@ async def get_entry_leagues(entry_id: int):
         summary = await fpl.get_entry_summary(entry_id)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"FPL API error: {e}")
-
-    classic_leagues = summary.get("leagues", {}).get("classic", [])
     return {
         "entry_id": entry_id,
         "team_name": summary.get("name"),
         "manager_name": f"{summary.get('player_first_name', '')} {summary.get('player_last_name', '')}".strip(),
         "current_gw": summary.get("current_event"),
         "leagues": [
-            {
-                "id": l["id"],
-                "name": l["name"],
-                "rank": l.get("entry_rank"),
-                "league_type": l.get("league_type"),
-            }
-            for l in classic_leagues
+            {"id": league["id"], "name": league["name"],
+             "rank": league.get("entry_rank"), "league_type": league.get("league_type")}
+            for league in summary.get("leagues", {}).get("classic", [])
         ],
     }
 
+
 @app.get("/api/leagues/{league_id}")
 async def get_league_dashboard(
-    league_id: int,
-    target_gw: int = Query(default=17, ge=2, le=38),
+    league_id: int, target_gw: int = Query(default=17, ge=2, le=38),
 ):
     try:
         bootstrap, standings = await asyncio.gather(
-            fpl.get_bootstrap(),
-            fpl.get_league_standings(league_id),
+            fpl.get_bootstrap(), fpl.get_league_standings(league_id),
         )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"FPL API error: {e}")
 
-    elements = bootstrap.get("elements", [])
-    current_gw = next(
-        (e["id"] for e in bootstrap.get("events", []) if e.get("is_current")),
-        None,
-    )
-    elements_by_id = {p["id"]: p for p in elements}
-    player_map = {p["id"]: p["web_name"] for p in elements}
-    results = standings.get("standings", {}).get("results", [])
+    events = bootstrap.get("events", [])
+    current_gw = next((e["id"] for e in events if e.get("is_current")), None)
+    if current_gw is None:
+        current_gw = max((e["id"] for e in events if e.get("finished")), default=0)
+    if not current_gw:
+        raise HTTPException(status_code=409, detail="No published gameweek picks are available yet.")
+    if target_gw > min(38, current_gw + 1):
+        raise HTTPException(status_code=400, detail="Select an actual gameweek or the next gameweek.")
 
-    picks_gw = max(1, target_gw - 1)
+    is_prediction = target_gw > current_gw
+    picks_gw = current_gw if is_prediction else target_gw
+    elements_by_id = {p["id"]: p for p in bootstrap.get("elements", [])}
+    player_map = {pid: p["web_name"] for pid, p in elements_by_id.items()}
+    results = standings.get("standings", {}).get("results", [])
 
     async def enrich_team(r: dict):
         entry_id = r["entry"]
@@ -147,135 +138,108 @@ async def get_league_dashboard(
             fpl.get_entry_transfers(entry_id),
             fpl.get_entry_picks(entry_id, picks_gw),
         )
-        chips = history.get("chips", [])
-        fts = calc_free_transfers(chips, transfers, target_gw=target_gw)
-        picks = picks_data.get("picks", [])
+        picks = picks_data.get("picks") or []
+        if not picks:
+            raise HTTPException(status_code=502, detail=f"No GW{picks_gw} picks returned for team {entry_id}.")
+        # Keep historical displays free of transfers/chips from later weeks.
+        known_transfers = sorted(
+            [t for t in (transfers or []) if int(t.get("event") or 0) <= picks_gw],
+            key=lambda t: (int(t.get("event") or 0), t.get("time") or ""),
+            reverse=True,
+        )
+        chips = [c for c in history.get("chips", []) if int(c.get("event") or 0) <= picks_gw]
+        known_history = {
+            **history, "chips": chips,
+            "current": [h for h in history.get("current", []) if int(h.get("event") or 0) <= picks_gw],
+        }
+        fts = calc_free_transfers(chips, known_transfers, target_gw=target_gw)
         bank = (picks_data.get("entry_history") or {}).get("bank", 0)
-        events = bootstrap.get("events", [])
-        profile = profile_manager(transfers, history, events, elements_by_id)
-        recent_transfers = (transfers or [])[:25]
-        recent_gw_cutoff = max(1, picks_gw - 4)
-        recently_sold_ids = {
-            int(tx["element_out"])
-            for tx in recent_transfers
-            if tx.get("element_out") is not None
-            and int(tx.get("event") or 0) >= recent_gw_cutoff
-        }
-        predicted = predict_moves(
-            picks,
-            elements_by_id,
-            bank=bank,
-            max_moves=max(fts, 3),
-            profile=profile,
-        )
-        current_gw = next(
-            (e.get("id") for e in events if e.get("is_current")),
-            picks_gw,
-        )
-        captain_history, last_captain_id = await build_captain_history(
-            entry_id=entry_id,
-            picks_gw=picks_gw,
-            current_gw=int(current_gw or picks_gw),
-            window=2,
-        )
+        profile = profile_manager(known_transfers, known_history, events, elements_by_id)
 
-        swaps = {
-            m["element_out"]: m["element_in"]
-            for m in predicted
-            if "element_out" in m and "element_in" in m
-        }
-        projected_squad = []
-        for p in picks:
-            orig_id = p.get("element")
-            new_id = swaps.get(orig_id, orig_id)
-            el = elements_by_id.get(new_id)
-            if not el:
-                continue
+        actual_picks = sorted(picks, key=lambda p: p.get("position", 99))
 
-                projected_squad.append({
-                **p,
-                "element": new_id,
-                "id": new_id,
-                "web_name": el.get("web_name", ""),
-                "element_type": el.get("element_type", 3),
-                "ep_next": el.get("ep_next"),
-                "form": el.get("form"),
-                "points_per_game": el.get("points_per_game"),
-                "status": el.get("status", "a"),
-                "chance_of_playing_next_round": el.get(
-                    "chance_of_playing_next_round"
-                ),
-                "pred_score": float(
-                    el.get("ep_next")
-                    or el.get("form")
-                    or el.get("points_per_game")
-                    or 0.0
-                ),
-                "is_new": new_id != orig_id,
-            })
-        predicted_lineup = predict_lineup(
-            projected_squad,
-            captain_history=captain_history,
-            last_captain_id=last_captain_id,
-            profile=profile,
-        )
-        actual_picks = sorted(picks or [], key=lambda x: x.get("position", 99))
-
-        def _to_actual_node(pick):
-            pid = pick.get("element")
-            el = elements_by_id.get(pid, {})
-            return {
-                "id": pid,
-                "web_name": el.get("web_name", ""),
-                "element_type": el.get("element_type", 3),
-                "is_new": False,
-            }
+        def actual_node(pick):
+            pid = pick["element"]
+            el = elements_by_id[pid]
+            return {"id": pid, "web_name": el.get("web_name", ""),
+                    "element_type": el.get("element_type", 3), "is_new": False}
 
         actual_lineup = {
-            "starting_xi": [
-                _to_actual_node(p) for p in actual_picks
-                if p.get("position", 99) <= 11 and p.get("element") in elements_by_id
-            ],
-            "bench": [
-                _to_actual_node(p) for p in actual_picks
-                if p.get("position", 99) > 11 and p.get("element") in elements_by_id
-            ],
+            "starting_xi": [actual_node(p) for p in actual_picks
+                            if p.get("position", 99) <= 11 and p.get("element") in elements_by_id],
+            "bench": [actual_node(p) for p in actual_picks
+                      if p.get("position", 99) > 11 and p.get("element") in elements_by_id],
             "captain_id": next((p.get("element") for p in actual_picks if p.get("is_captain")), None),
             "vice_captain_id": next((p.get("element") for p in actual_picks if p.get("is_vice_captain")), None),
         }
+        actual_lineup["formation"] = "-".join(
+            str(sum(p["element_type"] == pos for p in actual_lineup["starting_xi"]))
+            for pos in (2, 3, 4)
+        )
 
+        predicted = []
+        predicted_lineup = None
+        if is_prediction:
+            # Preserve the existing predictor and its hit-inclusive move policy.
+            predicted = predict_moves(
+                picks, elements_by_id, bank=bank, max_moves=max(fts, 3), profile=profile,
+            )
+            captain_history, last_captain_id = await build_captain_history(
+                entry_id=entry_id, picks_gw=picks_gw, current_gw=current_gw, window=2,
+            )
+            swaps = {m["element_out"]: m["element_in"] for m in predicted}
+            projected_squad = []
+            for p in picks:
+                orig_id = p["element"]
+                new_id = swaps.get(orig_id, orig_id)
+                el = elements_by_id.get(new_id)
+                if el is None:
+                    raise HTTPException(status_code=502, detail=f"Missing player data for {new_id}.")
+                # Pass the raw scoring inputs required by lineup._player_score.
+                projected_squad.append({
+                    **p, "element": new_id, "id": new_id,
+                    "web_name": el.get("web_name", ""),
+                    "element_type": el.get("element_type", 3),
+                    "ep_next": el.get("ep_next"), "form": el.get("form"),
+                    "points_per_game": el.get("points_per_game"),
+                    "status": el.get("status", "a"),
+                    "chance_of_playing_next_round": el.get("chance_of_playing_next_round"),
+                    "is_new": new_id != orig_id,
+                })
+            predicted_lineup = predict_lineup(
+                projected_squad, captain_history=captain_history,
+                last_captain_id=last_captain_id, profile=profile,
+            )
+
+        entry_history = picks_data.get("entry_history") or {}
         return {
-            "id": str(entry_id),
-            "name": r["entry_name"],
-            "manager": r["player_name"],
-            "totalPoints": r["total"],
-            "gwPoints": r["event_total"],
-            "fts": fts,
-            "chips": [f"{c['name']} (GW{c['event']})" for c in chips],
-            "predictedMoves": predicted,
-            "profile": profile,
-            "predicted_lineup": predicted_lineup,
-            "actual_lineup": actual_lineup,
+            "id": str(entry_id), "name": r["entry_name"], "manager": r["player_name"],
+            "totalPoints": r["total"] if is_prediction else entry_history.get("total_points"),
+            "gwPoints": r["event_total"] if is_prediction else entry_history.get("points"),
+            "fts": fts, "chips": [f"{c['name']} (GW{c['event']})" for c in chips],
+            "predictedMoves": predicted, "profile": profile,
+            "predicted_lineup": predicted_lineup, "actual_lineup": actual_lineup,
+            "actual_gw": picks_gw,
             "squad": [elements_by_id[p["element"]]["web_name"] for p in picks if p["element"] in elements_by_id],
-            "transfers": [
-                {
-                    "event": t["event"],
-                    "in": player_map.get(t["element_in"], f"#{t['element_in']}"),
-                    "out": player_map.get(t["element_out"], f"#{t['element_out']}"),
-                }
-                for t in transfers
-            ],
+            "transfers": [{"event": t["event"],
+                           "in": player_map.get(t["element_in"], f"#{t['element_in']}"),
+                           "out": player_map.get(t["element_out"], f"#{t['element_out']}")}
+                          for t in known_transfers],
         }
 
-    teams = await asyncio.gather(*(enrich_team(r) for r in results[:20]))
+    try:
+        teams = await asyncio.gather(*(enrich_team(r) for r in results[:20]))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"FPL API or prediction error: {e}")
+    if not is_prediction:
+        teams.sort(key=lambda t: t["totalPoints"] if t["totalPoints"] is not None else -1, reverse=True)
     return {
-        "league_id": league_id,
-        "league_name": standings.get("league", {}).get("name"),
-        "target_gw": target_gw,
-        "current_gw": current_gw,
-        "positions": {
-            p["web_name"]: p["element_type"]
-            for p in elements
-        },
+        "league_id": league_id, "league_name": standings.get("league", {}).get("name"),
+        "target_gw": target_gw, "current_gw": current_gw,
+        "picks_gw": picks_gw, "is_prediction": is_prediction,
+        "prediction_move_policy": "all_ranked_moves_including_hits",
+        "positions": {p["web_name"]: p["element_type"] for p in elements_by_id.values()},
         "teams": teams,
     }
