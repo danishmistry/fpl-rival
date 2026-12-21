@@ -180,9 +180,10 @@ async def get_league_dashboard(
         predicted = []
         predicted_lineup = None
         if is_prediction:
-            # Preserve the existing predictor and its hit-inclusive move policy.
+            # Free transfers set the base limit. The predictor permits one extra
+            # move only when the historical profile allows a points hit.
             predicted = predict_moves(
-                picks, elements_by_id, bank=bank, max_moves=max(fts, 3), profile=profile,
+                picks, elements_by_id, bank=bank, max_moves=fts, profile=profile,
             )
             captain_history, last_captain_id = await build_captain_history(
                 entry_id=entry_id, picks_gw=picks_gw, current_gw=current_gw, window=2,
@@ -239,7 +240,7 @@ async def get_league_dashboard(
         "league_id": league_id, "league_name": standings.get("league", {}).get("name"),
         "target_gw": target_gw, "current_gw": current_gw,
         "picks_gw": picks_gw, "is_prediction": is_prediction,
-        "prediction_move_policy": "all_ranked_moves_including_hits",
+        "prediction_move_policy": "free_transfers_plus_one_for_historical_hit_takers",
         "positions": {p["web_name"]: p["element_type"] for p in elements_by_id.values()},
         "teams": teams,
     }
