@@ -25,42 +25,45 @@ def _pick_captain_and_vc(
     def _effective_score(player: Dict[str, Any]) -> float:
         pid = player.get("id")
         base = float(player.get("pred_score", 0.0) or 0.0)
-        history_bonus = float((captain_history or {}).get(pid, 0.0) or 0.0)
+        history_bonus = float(
+            (captain_history or {}).get(pid, 0.0) or 0.0
+        )
+
         streak_bonus = 1.5 if (
-            last_captain_id is not None and pid == last_captain_id
+            last_captain_id is not None
+            and pid == last_captain_id
         ) else 0.0
 
-        return base + history_bonus + streak_bonus
+        # Discourage goalkeeper captaincy without banning it.
+        goalkeeper_penalty = (
+            vc_gk_override_margin
+            if player.get("element_type") == 1
+            else 0.0
+        )
+
+        return (
+            base
+            + history_bonus
+            + streak_bonus
+            - goalkeeper_penalty
+        )
 
     pool = xi_sorted or starting_xi
     ranked = sorted(pool, key=_effective_score, reverse=True)
+
     captain_id = ranked[0].get("id")
 
     remaining_pool = [
-        p for p in ranked if p.get("id") != captain_id
+        p for p in ranked
+        if p.get("id") != captain_id
     ]
 
     if not remaining_pool:
         return captain_id, None
 
-    outfield_pool = [
-        p for p in remaining_pool if p.get("element_type") != 1
-    ]
+    vice_captain_id = remaining_pool[0].get("id")
 
-    best_remaining = remaining_pool[0]
-
-    if outfield_pool:
-        best_outfield = outfield_pool[0]
-
-        if (
-            best_remaining.get("element_type") == 1
-            and _effective_score(best_remaining)
-            - _effective_score(best_outfield)
-            < vc_gk_override_margin
-        ):
-            return captain_id, best_outfield.get("id")
-
-    return captain_id, best_remaining.get("id")
+    return captain_id, vice_captain_id
 
 
 def _player_score(player: Dict[str, Any]) -> float:
