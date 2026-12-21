@@ -449,14 +449,15 @@ let cachedData = null;
     }
 function populateTargetGwOptions(latestGw) {
   const gwSelect = document.getElementById('targetGw');
-  const maxGw = Math.max(2, Math.min(38, Number(latestGw) || 17));
+  const currentGw = Math.max(2, Math.min(38, Number(latestGw) || 17));
+  const maxSelectableGw = Math.min(38, currentGw + 1);
   gwSelect.innerHTML = '';
 
-  for (let gw = 2; gw <= maxGw; gw++) {
+  for (let gw = 2; gw <= maxSelectableGw; gw++) {
     const opt = document.createElement('option');
     opt.value = gw;
     opt.textContent = `GW${gw}`;
-    if (gw === maxGw) opt.selected = true;
+    if (gw === maxSelectableGw) opt.selected = true;
     gwSelect.appendChild(opt);
   }
 }
