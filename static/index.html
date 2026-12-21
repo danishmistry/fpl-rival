@@ -532,7 +532,7 @@ let h2hRivalId = null;
       setTimeout(() => panel.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     }
 
-   function renderH2H() {
+  function renderH2H() {
   const me = (lastData?.teams || []).find(x => String(x.id) === String(activeTeamId));
   const rival = (lastData?.teams || []).find(x => String(x.id) === String(h2hRivalId));
   if (!me || !rival || !me.squad || !rival.squad) return;
@@ -550,7 +550,9 @@ let h2hRivalId = null;
   const mySet = new Set(myData.squad);
   const rivalSet = new Set(rivalData.squad);
 
-  const modeLabel = isPred ? `GW${gwNum} Predicted` : `GW${gwNum} Actual`; document.getElementById('h2hTitle').innerHTML = `H2H (${modeLabel}): <span style="color: #34d399;">${me.name}</span> vs <span style="color: #fb7185;">${rival.name}</span>`;
+  const modeLabel = isPred ? `GW${gwNum} Predicted` : `GW${gwNum} Actual`;
+  document.getElementById('h2hTitle').innerHTML =
+    `H2H (${modeLabel}): <span style="color: #34d399;">${me.name}</span> vs <span style="color: #fb7185;">${rival.name}</span>`;
 
   const posMap = lastData?.positions || {};
 
@@ -573,10 +575,21 @@ let h2hRivalId = null;
 
   const renderPitchCard = (team, label, dataObj, otherSet, usePredictedLineup) => {
     const tags = (team.profile?.tags || [])
-      .map(t => `<span class="behavior-tag">${t}</span>`) .join('');  const diffCount = dataObj.squad.filter(p => !otherSet.has(p)).length; const sharedCount = dataObj.squad.filter(p => otherSet.has(p)).length;  let pitchHtml = ''; let benchHtml = ''; let formationLabel = '';  if (usePredictedLineup && team.predicted_lineup?.starting_xi?.length) { const lineup = team.predicted_lineup; formationLabel = lineup.formation ? ` · ${lineup.formation}` : '';
+      .map(t => `<span class="behavior-tag">${t}</span>`)
+      .join('');
 
-      const byType = (type) =>
-        lineup.starting_xi.filter(p => p.element_type === type);
+    const diffCount = dataObj.squad.filter(p => !otherSet.has(p)).length;
+    const sharedCount = dataObj.squad.filter(p => otherSet.has(p)).length;
+
+    let pitchHtml = '';
+    let benchHtml = '';
+    let formationLabel = '';
+
+    if (usePredictedLineup && team.predicted_lineup?.starting_xi?.length) {
+      const lineup = team.predicted_lineup;
+      formationLabel = lineup.formation ? ` · ${lineup.formation}` : '';
+
+      const byType = (type) => lineup.starting_xi.filter(p => p.element_type === type);
 
       const rowHtml = (players) =>
         `<div class="pitch-row">${players.map(p => renderPlayerNode(p, {
@@ -595,34 +608,40 @@ let h2hRivalId = null;
         })).join('')}</div>`;
       }
     } else {
-      // Fallback: render actual squad names grouped by position map
-      const toNodeObj = (name) => ({ web_name: name, element_type: posMap[name] || 3, is_new: dataObj.added.has(name) });
+      const toNodeObj = (name) => ({
+        web_name: name,
+        element_type: posMap[name] || 3,
+        is_new: dataObj.added.has(name),
+      });
       const grouped = [1, 2, 3, 4].map(t =>
         dataObj.squad.map(toNodeObj).filter(p => p.element_type === t)
       );
       pitchHtml = grouped
         .filter(g => g.length)
-        .map(g => `<div class="pitch-row">${g.map(p => renderPlayerNode(p, { pos: p.element_type
-      const modeLabel = isPred ? `GW${gwNum} Predicted` : `GW${gwNum} Actual`;
-
-      document.getElementById('h2hTitle').textContent =
-        `H2H (${modeLabel}): ${me.name} vs ${rival.name}`;
-     
-      const myDiffCount = myData.squad.filter(p => !rivalSet.has(p)).length;
-      const rivalDiffCount = rivalData.squad.filter(p => !mySet.has(p)).length;
-      const sharedCount = myData.squad.filter(p => rivalSet.has(p)).length;
-
-      document.getElementById('h2hBody').innerHTML = `
-        <div class="h2h-col you">
-          <strong>${me.name} (You) — <span style="color:#fb7185;">${myDiffCount} Diff</span> / <span style="color:#34d399;">${sharedCount} Shared</span></strong>
-          <div class="h2h-tags">${renderTags(myData.squad, rivalSet, myData.added)}</div>
-        </div>
-        <div class="h2h-col rival">
-          <strong>${rival.name} — <span style="color:#fb7185;">${rivalDiffCount} Diff</span> / <span style="color:#34d399;">${sharedCount} Shared</span></strong>
-          <div class="h2h-tags">${renderTags(rivalData.squad, mySet, rivalData.added)}</div>
-        </div>
-      `;
+        .map(g => `<div class="pitch-row">${g.map(p => renderPlayerNode(p, { pos: p.element_type, isNew: p.is_new })).join('')}</div>`)
+        .join('');
     }
+
+    return `
+      <div class="pitch-card">
+        <div class="pitch-card-header">
+          <span>${label}${formationLabel}</span>
+          <span style="font-size:0.75rem; color: var(--muted, #94a3b8);">${diffCount} Diff · ${sharedCount} Shared</span>
+        </div>
+        ${tags ? `<div class="behavior-tags">${tags}</div>` : ''}
+        <div class="pitch">${pitchHtml}</div>
+        ${benchHtml}
+      </div>
+    `;
+  };
+
+  document.getElementById('h2hBody').innerHTML = `
+    <div class="h2h-pitches">
+      ${renderPitchCard(me, `${me.name} (You)`, myData, rivalSet, showMyPred)}
+      ${renderPitchCard(rival, rival.name, rivalData, mySet, isPred)}
+    </div>
+  `;
+}
       let activeTeamId = null;
 let cachedData = null;
 
@@ -801,3 +820,4 @@ ${String(t.id) !== String(activeTeamId) ? `<button class="h2h-btn" type="button"
   </footer>
 </body>
 </html>
+   }
