@@ -1,4 +1,4 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 VALID_FORMATIONS = [
     (3, 4, 3),
