@@ -11,6 +11,54 @@ VALID_FORMATIONS = [
 ]
 
 
+def _pick_captain_and_vc(
+    starting_xi: List[Dict[str, Any]],
+    xi_sorted: List[Dict[str, Any]],
+    captain_history: Optional[Dict[int, int]] = None,
+    last_captain_id: Optional[int] = None,
+    profile: Optional[Dict[str, Any]] = None,
+) -> tuple[Optional[int], Optional[int]]:
+    if not starting_xi:
+        return None, None
+
+    history = captain_history or {}
+    weights = (profile or {}).get("weights", {})
+    loyalty_weight = float(weights.get("captain_loyalty", 0.25))  # e.g. 0.0 - 0.5
+    max_history = max(1, int(history.get("_samples", 6))) if "_samples" in history else 6
+
+    def cap_score(p: Dict[str, Any]) -> float:
+        pid = p["id"]
+        base = float(p.get("pred_score", 0.0))
+
+        # Historical captain share (0.0 to 1.0) + small streak nudge
+        raw_count = float(history.get(pid, 0))
+        share = min(1.0, raw_count / max_history)
+        streak_bonus = 1.5 if (last_captain_id is not None and pid == last_captain_id) else 0.0
+
+        # Penalize unavailable/flagged players from taking the armband
+        status = p.get("status", "a")
+        chance = p.get("chance_of_playing_next_round")
+        avail_penalty = 0.0
+        if status in ("i", "s", "u"):
+            avail_penalty = 100.0
+        elif status == "d" or (chance is not None and chance < 75):
+            avail_penalty = 20.0
+
+        return base + (share * 12.0 * loyalty_weight) + streak_bonus - avail_penalty
+
+    ranked = sorted(starting_xi, key=cap_score, reverse=True)
+    captain_id = ranked[0]["id"]
+
+    # Prefer a different player for VC when possible
+    vc_candidates = [p for p in ranked if p["id"] != captain_id]
+    if vc_candidates:
+        vc_id = vc_candidates[0]["id"]
+    elif len(xi_sorted) > 1:
+        vc_id = xi_sorted[1]["id"]
+    else:
+        vc_id = captain_id
+
+    return captain_id, vc_id
 def _player_score(player: Dict[str, Any]) -> float:
     """Estimate next-GW expected score using ep_next/form and availability."""
     try:
@@ -36,7 +84,12 @@ def _player_score(player: Dict[str, Any]) -> float:
     return round(base * avail, 2)
 
 
-def predict_lineup(squad: List[Dict[str, Any]]) -> Dict[str, Any]:
+def predict_lineup(
+    squad: List[Dict[str, Any]],
+    captain_history: Optional[Dict[int, int]] = None,
+    last_captain_id: Optional[int] = None,
+    profile: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """
     Given a 15-man squad (dicts containing id, web_name, element_type, etc.),
     return the predicted Starting XI, ordered bench, formation, and C/VC.
@@ -83,9 +136,21 @@ def predict_lineup(squad: List[Dict[str, Any]]) -> Dict[str, Any]:
     bench = ([bench_gk] if bench_gk else []) + outfield_bench
 
     xi_sorted = sorted(starting_xi, key=lambda x: x["pred_score"], reverse=True)
-    captain_id = xi_sorted[0]["id"] if xi_sorted else None
-    vice_captain_id = xi_sorted[1]["id"] if len(xi_sorted) > 1 else None
+    captain_id, vice_captain_id = _pick_captain_and_vc(
+        starting_xi,
+        xi_sorted,
+        captain_history=captain_history,
+        last_captain_id=last_captain_id,
+        profile=profile,
+    )
 
+    return {
+        "starting_xi": starting_xi,
+        "bench": bench,
+        "formation": f"{best_formation[0]}-{best_formation[1]}-{best_formation[2]}",
+        "captain_id": captain_id,
+        "vice_captain_id": vice_captain_id,
+    }
     return {
         "starting_xi": starting_xi,
         "bench": bench,

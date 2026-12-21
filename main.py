@@ -114,8 +114,12 @@ async def get_league_dashboard(
                 item["is_new"] = new_id != p["element"]
                 projected_squad.append(item)
 
-        predicted_lineup = predict_lineup(projected_squad)
-
+        predicted_lineup = predict_lineup(
+    projected_squad,
+    captain_history=captain_history,
+    last_captain_id=last_captain_id,
+    profile=profile,
+)
         actual_picks = sorted(picks or [], key=lambda x: x.get("position", 99))
 
         def _to_actual_node(pick):
