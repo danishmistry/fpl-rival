@@ -116,5 +116,9 @@ async def get_league_dashboard(
         "league_name": standings.get("league", {}).get("name"),
         "target_gw": target_gw,
         "current_gw": current_gw,
+        "positions": {
+            p["web_name"]: p["element_type"]
+            for p in elements
+        },
         "teams": teams,
     }

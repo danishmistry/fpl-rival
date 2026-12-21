@@ -108,12 +108,12 @@
       padding: 14px;
     }
     .h2h-col.you {
-      background: rgba(16, 185, 129, 0.08);
-      border: 1px solid rgba(16, 185, 129, 0.45);
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.45);
     }
     .h2h-col.rival {
-      background: rgba(244, 63, 94, 0.08);
-      border: 1px solid rgba(244, 63, 94, 0.45);
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.45);
     }
     .h2h-col strong { display: block; margin-bottom: 10px; font-size: 0.9rem; color: var(--text); }
     .h2h-tags { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -122,12 +122,12 @@
       display: inline-flex; align-items: center; gap: 4px;
     }
     .h2h-tag.shared {
-      background: rgba(56, 189, 248, 0.16); color: #7dd3fc;
-      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: rgba(16, 185, 129, 0.14); color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.5);
     }
     .h2h-tag.diff {
-      background: rgba(244, 63, 94, 0.14); color: #fb7185;
-      border: 1px solid rgba(244, 63, 94, 0.35);
+      background: rgba(239, 68, 68, 0.14); color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.5);
     }
     .h2h-col.you .h2h-tag.diff {
       background: rgba(16, 185, 129, 0.18); color: #6ee7b7;
@@ -409,8 +409,10 @@ let h2hRivalId = null;
       const rivalSet = new Set(rivalData.squad);
 
       const renderTags = (squad, otherSet, addedSet) => {
-        const diffs = squad.filter(p => !otherSet.has(p));
-        const shared = squad.filter(p => otherSet.has(p));
+        const posMap = lastData?.positions || {};
+        const byPos = (a, b) => (posMap[a] || 99) - (posMap[b] || 99);
+        const diffs = squad.filter(p => !otherSet.has(p)).sort(byPos);
+        const shared = squad.filter(p => otherSet.has(p)).sort(byPos);
         const tagHtml = (p, cls) =>
           `<span class="h2h-tag ${cls}">${p}${addedSet.has(p) ? '<span class="new-pill">NEW</span>' : ''}</span>`;
         return diffs.map(p => tagHtml(p, 'diff')).join('') + shared.map(p => tagHtml(p, 'shared')).join('');
@@ -418,8 +420,8 @@ let h2hRivalId = null;
 
       const modeLabel = isPred ? `GW${gwNum} Predicted` : `GW${gwNum} Actual`;
 
-      document.getElementById('h2hTitle').innerHTML =
-        `H2H (${modeLabel}): <span style="color: #34d399;">${me.name}</span> vs <span style="color: #fb7185;">${rival.name}</span>`;
+      document.getElementById('h2hTitle').textContent =
+        `H2H (${modeLabel}): ${me.name} vs ${rival.name}`;
      
       const myDiffCount = myData.squad.filter(p => !rivalSet.has(p)).length;
       const rivalDiffCount = rivalData.squad.filter(p => !mySet.has(p)).length;
@@ -427,11 +429,11 @@ let h2hRivalId = null;
 
       document.getElementById('h2hBody').innerHTML = `
         <div class="h2h-col you">
-          <strong>${me.name} (You) — <span style="color:#6ee7b7;">${myDiffCount} Diff</span> / <span style="color:#7dd3fc;">${sharedCount} Shared</span></strong>
+          <strong>${me.name} (You) — <span style="color:#fb7185;">${myDiffCount} Diff</span> / <span style="color:#34d399;">${sharedCount} Shared</span></strong>
           <div class="h2h-tags">${renderTags(myData.squad, rivalSet, myData.added)}</div>
         </div>
         <div class="h2h-col rival">
-          <strong>${rival.name} — <span style="color:#fb7185;">${rivalDiffCount} Diff</span> / <span style="color:#7dd3fc;">${sharedCount} Shared</span></strong>
+          <strong>${rival.name} — <span style="color:#fb7185;">${rivalDiffCount} Diff</span> / <span style="color:#34d399;">${sharedCount} Shared</span></strong>
           <div class="h2h-tags">${renderTags(rivalData.squad, mySet, rivalData.added)}</div>
         </div>
       `;
