@@ -142,7 +142,11 @@
    padding: 1px 4px; border-radius: 4px; font-weight: 800;
  }
 #h2hPanel {
-  padding: 18px 20px;
+  padding: 20px;
+}
+
+.table-wrap {
+  padding: 4px 0 12px;
 }
 
 .h2h-header {
@@ -151,6 +155,13 @@
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 14px;
+}
+
+.h2h-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .h2h-header-actions {
@@ -401,8 +412,8 @@
   <div class="controls" id="leagueBar" style="margin-bottom: 16px; display: none;">
     <label class="field">
       Select Mini-League
-      <select id="leagueSelect" onchange="loadSelectedLeague(this.value)"></select>
-    </label>
+<select id="leagueSelect" onchange="resetH2H(); loadSelectedLeague(this.value)"></select>    
+</label>
     <label class="field">
         Target GW
         <select id="targetGw" aria-label="Target Gameweek">
@@ -500,11 +511,11 @@
   </div>
 <div class="helper-panel" id="h2hPanel">
   <div class="h2h-header">
-    <div id="h2hTitle" style="color: var(--text); font-weight: 600;"></div>
-    <div class="h2h-header-actions">
+    <div class="h2h-title-group">
+      <div id="h2hTitle" style="color: var(--text); font-weight: 600;"></div>
       <button class="th-help-btn" type="button" title="What H2H tags mean" onclick="toggleH2hLegend()">?</button>
-      <button class="h2h-close" type="button" onclick="closeH2H()">✕ Close</button>
     </div>
+    <button class="h2h-close" type="button" onclick="closeH2H()">✕ Close</button>
   </div>
   <div class="h2h-grid" id="h2hBody"></div>
   <div id="h2hLegend" class="h2h-legend" style="display: none;">
@@ -817,6 +828,7 @@ function onLeagueChange(leagueId) {
     }
 
     async function loadSelectedLeague() {
+      resetH2H();
       const leagueId = document.getElementById('leagueSelect').value;
       const targetGw = document.getElementById('targetGw').value;
       const status = document.getElementById('status');
