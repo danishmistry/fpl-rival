@@ -186,8 +186,26 @@ async def get_league_dashboard(
         }
         projected_squad = []
         for p in picks:
-            ...
+            orig_id = p.get("element")
+            new_id = swaps.get(orig_id, orig_id)
+            el = elements_by_id.get(new_id)
+            if not el:
+                continue
 
+            projected_squad.append({
+                **p,
+                "element": new_id,
+                "id": new_id,
+                "web_name": el.get("web_name", ""),
+                "element_type": el.get("element_type", 3),
+                "pred_score": float(
+                    el.get("ep_next")
+                    or el.get("form")
+                    or el.get("points_per_game")
+                    or 0.0
+                ),
+                "is_new": new_id != orig_id,
+            })
         predicted_lineup = predict_lineup(
             projected_squad,
             captain_history=captain_history,
