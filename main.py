@@ -115,6 +115,32 @@ async def get_league_dashboard(
                 projected_squad.append(item)
 
         predicted_lineup = predict_lineup(projected_squad)
+
+        actual_picks = sorted(picks or [], key=lambda x: x.get("position", 99))
+
+        def _to_actual_node(pick):
+            pid = pick.get("element")
+            el = elements_by_id.get(pid, {})
+            return {
+                "id": pid,
+                "web_name": el.get("web_name", ""),
+                "element_type": el.get("element_type", 3),
+                "is_new": False,
+            }
+
+        actual_lineup = {
+            "starting_xi": [
+                _to_actual_node(p) for p in actual_picks
+                if p.get("position", 99) <= 11 and p.get("element") in elements_by_id
+            ],
+            "bench": [
+                _to_actual_node(p) for p in actual_picks
+                if p.get("position", 99) > 11 and p.get("element") in elements_by_id
+            ],
+            "captain_id": next((p.get("element") for p in actual_picks if p.get("is_captain")), None),
+            "vice_captain_id": next((p.get("element") for p in actual_picks if p.get("is_vice_captain")), None),
+        }
+
         return {
             "id": str(entry_id),
             "name": r["entry_name"],
@@ -126,6 +152,7 @@ async def get_league_dashboard(
             "predictedMoves": predicted,
             "profile": profile,
             "predicted_lineup": predicted_lineup,
+            "actual_lineup": actual_lineup,
             "squad": [elements_by_id[p["element"]]["web_name"] for p in picks if p["element"] in elements_by_id],
             "transfers": [
                 {

@@ -591,8 +591,12 @@ let h2hRivalId = null;
     let benchHtml = '';
     let formationLabel = '';
 
-    if (usePredictedLineup && team.predicted_lineup?.starting_xi?.length) {
-      const lineup = team.predicted_lineup;
+    const activeLineup = (usePredictedLineup && team.predicted_lineup?.starting_xi?.length)
+      ? team.predicted_lineup
+      : (team.actual_lineup?.starting_xi?.length ? team.actual_lineup : null);
+
+    if (activeLineup) {
+      const lineup = activeLineup;
       formationLabel = lineup.formation ? ` · ${lineup.formation}` : '';
 
       const byType = (type) => lineup.starting_xi.filter(p => p.element_type === type);
@@ -600,7 +604,7 @@ let h2hRivalId = null;
       const rowHtml = (players) =>
         `<div class="pitch-row">${players.map(p => renderPlayerNode(p, {
           pos: p.element_type,
-          isNew: p.is_new,
+          isNew: usePredictedLineup ? p.is_new : false,
           isCap: p.id === lineup.captain_id,
           isVC: p.id === lineup.vice_captain_id,
         })).join('')}</div>`;
@@ -610,10 +614,10 @@ let h2hRivalId = null;
       if (lineup.bench?.length) {
         benchHtml = `<div class="bench-strip">${lineup.bench.map(p => renderPlayerNode(p, {
           pos: p.element_type,
-          isNew: p.is_new,
+          isNew: usePredictedLineup ? p.is_new : false,
         })).join('')}</div>`;
       }
-   } else {
+    } else {
       const allowNewBadges = usePredictedLineup;
       const toNodeObj = (name) => ({
         web_name: name,
