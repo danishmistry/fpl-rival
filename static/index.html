@@ -207,6 +207,147 @@
   font-size: 0.75rem;
   color: var(--muted);
 }
+/* Graphical H2H Pitch View */
+.h2h-pitches {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+@media (max-width: 768px) {
+  .h2h-pitches {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pitch-card {
+  background: var(--card, #1a1a2e);
+  border: 1px solid var(--border, #2a2a40);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.pitch-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border, #2a2a40);
+}
+
+.behavior-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px 0;
+}
+
+.behavior-tag {
+  font-size: 0.7rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+
+.pitch {
+  background: linear-gradient(180deg, #1b6b3a 0%, #155d30 50%, #1b6b3a 100%);
+  padding: 16px 8px;
+  margin: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pitch-row {
+  display: flex;
+  justify-content: space-evenly;
+  align-items: center;
+  gap: 4px;
+}
+
+.player-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 58px;
+  max-width: 78px;
+  text-align: center;
+  position: relative;
+}
+
+.player-shirt {
+  width: 34px;
+  height: 30px;
+  border-radius: 6px 6px 3px 3px;
+  background: #e2e8f0;
+  color: #0f172a;
+  font-size: 0.65rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.player-shirt.gk {
+  background: #facc15;
+}
+
+.player-node.is-new .player-shirt {
+  outline: 2px solid #22d3ee;
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.7);
+}
+
+.player-name {
+  margin-top: 4px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 76px;
+}
+
+.badge-cap, .badge-new {
+  position: absolute;
+  top: -6px;
+  font-size: 0.6rem;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 999px;
+}
+
+.badge-cap {
+  right: 4px;
+  background: #0f172a;
+  color: #fff;
+  border: 1px solid #fff;
+}
+
+.badge-new {
+  left: 0;
+  background: #22d3ee;
+  color: #0f172a;
+}
+
+.bench-strip {
+  display: flex;
+  justify-content: space-evenly;
+  align-items: center;
+  padding: 10px 8px 12px;
+  background: rgba(0, 0, 0, 0.25);
+  border-top: 1px dashed rgba(255, 255, 255, 0.15);
+}
 </style>
 </head>
 <body>
@@ -392,32 +533,76 @@ let h2hRivalId = null;
     }
 
    function renderH2H() {
-      const me = (lastData?.teams || []).find(x => String(x.id) === String(activeTeamId));
-      const rival = (lastData?.teams || []).find(x => String(x.id) === String(h2hRivalId));
-      if (!me || !rival || !me.squad || !rival.squad) return;
+  const me = (lastData?.teams || []).find(x => String(x.id) === String(activeTeamId));
+  const rival = (lastData?.teams || []).find(x => String(x.id) === String(h2hRivalId));
+  if (!me || !rival || !me.squad || !rival.squad) return;
 
-     const currentGw = Number(lastData?.current_gw || 0);
-      const selectedGw = Number(getSelectedGw() || lastData?.target_gw || 0);
-      const gwNum = selectedGw || currentGw;
-      const isPred = currentGw > 0 ? (gwNum > currentGw) : false;
+  const currentGw = Number(lastData?.current_gw || 0);
+  const selectedGw = Number(getSelectedGw() || lastData?.target_gw || 0);
+  const gwNum = selectedGw || currentGw;
+  const isPred = currentGw > 0 ? (gwNum > currentGw) : false;
 
-      const revealSelf = document.getElementById('revealSelf').checked;
-      const myData = (isPred && revealSelf) ? buildPredictedSquad(me) : { squad: me.squad, added: new Set() };
-      const rivalData = isPred ? buildPredictedSquad(rival) : { squad: rival.squad, added: new Set() };
+  const revealSelf = document.getElementById('revealSelf').checked;
+  const showMyPred = isPred && revealSelf;
+  const myData = showMyPred ? buildPredictedSquad(me) : { squad: me.squad, added: new Set() };
+  const rivalData = isPred ? buildPredictedSquad(rival) : { squad: rival.squad, added: new Set() };
 
-      const mySet = new Set(myData.squad);
-      const rivalSet = new Set(rivalData.squad);
+  const mySet = new Set(myData.squad);
+  const rivalSet = new Set(rivalData.squad);
 
-      const renderTags = (squad, otherSet, addedSet) => {
-        const posMap = lastData?.positions || {};
-        const byPos = (a, b) => (posMap[a] || 99) - (posMap[b] || 99);
-        const diffs = squad.filter(p => !otherSet.has(p)).sort(byPos);
-        const shared = squad.filter(p => otherSet.has(p)).sort(byPos);
-        const tagHtml = (p, cls) =>
-          `<span class="h2h-tag ${cls}">${p}${addedSet.has(p) ? '<span class="new-pill">NEW</span>' : ''}</span>`;
-        return diffs.map(p => tagHtml(p, 'diff')).join('') + shared.map(p => tagHtml(p, 'shared')).join('');
-      };
+  const modeLabel = isPred ? `GW${gwNum} Predicted` : `GW${gwNum} Actual`; document.getElementById('h2hTitle').innerHTML = `H2H (${modeLabel}): <span style="color: #34d399;">${me.name}</span> vs <span style="color: #fb7185;">${rival.name}</span>`;
 
+  const posMap = lastData?.positions || {};
+
+  const renderPlayerNode = (p, opts = {}) => {
+    const isGk = opts.pos === 1;
+    const isNew = !!opts.isNew;
+    const cap = opts.isCap ? 'C' : (opts.isVC ? 'VC' : '');
+    const name = typeof p === 'string' ? p : p.web_name;
+    const abbr = isGk ? 'GK' : (opts.pos === 2 ? 'DEF' : (opts.pos === 3 ? 'MID' : 'FWD'));
+
+    return `
+      <div class="player-node ${isNew ? 'is-new' : ''}">
+        ${isNew ? '<span class="badge-new">NEW</span>' : ''}
+        ${cap ? `<span class="badge-cap">${cap}</span>` : ''}
+        <div class="player-shirt ${isGk ? 'gk' : ''}">${abbr}</div>
+        <div class="player-name" title="${name}">${name}</div>
+      </div>
+    `;
+  };
+
+  const renderPitchCard = (team, label, dataObj, otherSet, usePredictedLineup) => {
+    const tags = (team.profile?.tags || [])
+      .map(t => `<span class="behavior-tag">${t}</span>`) .join('');  const diffCount = dataObj.squad.filter(p => !otherSet.has(p)).length; const sharedCount = dataObj.squad.filter(p => otherSet.has(p)).length;  let pitchHtml = ''; let benchHtml = ''; let formationLabel = '';  if (usePredictedLineup && team.predicted_lineup?.starting_xi?.length) { const lineup = team.predicted_lineup; formationLabel = lineup.formation ? ` · ${lineup.formation}` : '';
+
+      const byType = (type) =>
+        lineup.starting_xi.filter(p => p.element_type === type);
+
+      const rowHtml = (players) =>
+        `<div class="pitch-row">${players.map(p => renderPlayerNode(p, {
+          pos: p.element_type,
+          isNew: p.is_new,
+          isCap: p.id === lineup.captain_id,
+          isVC: p.id === lineup.vice_captain_id,
+        })).join('')}</div>`;
+
+      pitchHtml = rowHtml(byType(1)) + rowHtml(byType(2)) + rowHtml(byType(3)) + rowHtml(byType(4));
+
+      if (lineup.bench?.length) {
+        benchHtml = `<div class="bench-strip">${lineup.bench.map(p => renderPlayerNode(p, {
+          pos: p.element_type,
+          isNew: p.is_new,
+        })).join('')}</div>`;
+      }
+    } else {
+      // Fallback: render actual squad names grouped by position map
+      const toNodeObj = (name) => ({ web_name: name, element_type: posMap[name] || 3, is_new: dataObj.added.has(name) });
+      const grouped = [1, 2, 3, 4].map(t =>
+        dataObj.squad.map(toNodeObj).filter(p => p.element_type === t)
+      );
+      pitchHtml = grouped
+        .filter(g => g.length)
+        .map(g => `<div class="pitch-row">${g.map(p => renderPlayerNode(p, { pos: p.element_type
       const modeLabel = isPred ? `GW${gwNum} Predicted` : `GW${gwNum} Actual`;
 
       document.getElementById('h2hTitle').textContent =

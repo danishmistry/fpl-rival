@@ -7,6 +7,8 @@ import asyncio
 from adapters.fpl import FPLAdapter
 from engine.free_transfers import calc_free_transfers
 from engine.predictor import predict_moves
+from engine.profiler import profile_manager
+from engine.lineup import predict_lineup
 
 app = FastAPI(title="FPL Rival Engine MVP")
 
@@ -88,8 +90,31 @@ async def get_league_dashboard(
         fts = calc_free_transfers(chips, transfers, target_gw=target_gw)
         picks = picks_data.get("picks", [])
         bank = (picks_data.get("entry_history") or {}).get("bank", 0)
-        predicted = predict_moves(picks, elements_by_id, bank=bank, max_moves=max(fts, 3))
+        events = bootstrap.get("events", [])
+        profile = profile_manager(transfers, history, events, elements_by_id)
+        predicted = predict_moves(
+            picks,
+            elements_by_id,
+            bank=bank,
+            max_moves=max(fts, 3),
+            profile=profile,
+        )
 
+        swaps = {
+            m["element_out"]: m["element_in"]
+            for m in predicted
+            if "element_out" in m and "element_in" in m
+        }
+        projected_squad = []
+        for p in picks:
+            new_id = swaps.get(p["element"], p["element"])
+            el = elements_by_id.get(new_id)
+            if el:
+                item = dict(el)
+                item["is_new"] = new_id != p["element"]
+                projected_squad.append(item)
+
+        predicted_lineup = predict_lineup(projected_squad)
         return {
             "id": str(entry_id),
             "name": r["entry_name"],
@@ -99,7 +124,9 @@ async def get_league_dashboard(
             "fts": fts,
             "chips": [f"{c['name']} (GW{c['event']})" for c in chips],
             "predictedMoves": predicted,
-		"squad": [elements_by_id[p["element"]]["web_name"] for p in picks if p["element"] in elements_by_id],
+            "profile": profile,
+            "predicted_lineup": predicted_lineup,
+            "squad": [elements_by_id[p["element"]]["web_name"] for p in picks if p["element"] in elements_by_id],
             "transfers": [
                 {
                     "event": t["event"],
