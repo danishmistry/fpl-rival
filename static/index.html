@@ -220,12 +220,7 @@
 <span>Team ID <button class="th-help-btn" type="button" title="Where to find your FPL Team ID" onclick="toggleTeamIdHelper()">?</button></span>
       <input id="myTeamInput" type="text" placeholder="e.g. 1234567 or paste FPL URL" required />
       </label>
-      <label class="field">
-        Target GW
-        <select id="targetGw" aria-label="Target Gameweek">
-          <!-- populated dynamically in JS -->
-        </select>
-      </label>
+      
       <button onclick="findMyLeagues()">Find My Leagues</button>
     </div>
   </header>
@@ -235,6 +230,12 @@
       Select Mini-League
       <select id="leagueSelect" onchange="loadSelectedLeague()"></select>
     </label>
+    <label class="field">
+        Target GW
+        <select id="targetGw" aria-label="Target Gameweek">
+          <!-- populated dynamically in JS -->
+        </select>
+      </label>
 <label class="field">
       Search Rivals
       <input id="rivalSearch" type="text" placeholder="Team or manager name..." oninput="renderTable()" style="width: 200px;" />
