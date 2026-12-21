@@ -160,6 +160,7 @@ async def get_league_dashboard(
             for tx in recent_transfers
             if tx.get("element_out") is not None
             and int(tx.get("event") or 0) >= recent_gw_cutoff
+        }
         predicted = predict_moves(
             picks,
             elements_by_id,
