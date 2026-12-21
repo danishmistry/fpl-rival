@@ -49,13 +49,6 @@ def _pick_captain_and_vc(
             return captain_id, best_outfield.get("id")
 
     return captain_id, best_remaining.get("id") 
-    if not starting_xi:
-        return None, None
-
-    history = captain_history or {}
-    weights = (profile or {}).get("weights", {})
-    loyalty_weight = float(weights.get("captain_loyalty", 0.25))  # e.g. 0.0 - 0.5
-    max_history = max(1, int(history.get("_samples", 6))) if "_samples" in history else 6
 
     def cap_score(p: Dict[str, Any]) -> float:
         pid = p["id"]
@@ -142,19 +135,56 @@ def predict_lineup(
     start_gk = gks[0] if gks else None
     bench_gk = gks[1] if len(gks) > 1 else None
 
-    best_score = -1.0
+        TIE_MARGIN = 0.3
+
     best_formation = (4, 4, 2)
     best_outfield: List[Dict[str, Any]] = []
+    candidates = []
 
     for d_n, m_n, f_n in VALID_FORMATIONS:
         if len(defs) < d_n or len(mids) < m_n or len(fwds) < f_n:
             continue
+
+        formation = (d_n, m_n, f_n)
         xi_out = defs[:d_n] + mids[:m_n] + fwds[:f_n]
-        total = sum(p["pred_score"] for p in xi_out)
-        if total > best_score:
-            best_score = total
-            best_formation = (d_n, m_n, f_n)
-            best_outfield = xi_out
+        total = round(sum(p["pred_score"] for p in xi_out), 2)
+
+        # Measure the strength of the marginal starter
+        # in each positional group.
+        depth_score = (
+            defs[d_n - 1]["pred_score"]
+            + mids[m_n - 1]["pred_score"]
+            + fwds[f_n - 1]["pred_score"]
+        )
+
+        candidates.append({
+            "formation": formation,
+            "players": xi_out,
+            "total": total,
+            "depth_score": depth_score,
+        })
+
+    if candidates:
+        best_score = max(c["total"] for c in candidates)
+
+        # Only consider formations within the tie margin
+        # of the highest-scoring legal formation.
+        near_ties = [
+            c for c in candidates
+            if round(best_score - c["total"], 2) <= TIE_MARGIN
+        ]
+
+        winner = max(
+            near_ties,
+            key=lambda c: (
+                c["depth_score"],
+                c["formation"] != (3, 4, 3),
+                c["total"],
+            ),
+        )
+
+        best_formation = winner["formation"]
+        best_outfield = winner["players"]
 
     starting_xi = ([start_gk] if start_gk else []) + best_outfield
     starting_ids = {p["id"] for p in starting_xi}
@@ -175,13 +205,6 @@ def predict_lineup(
         profile=profile,
     )
 
-    return {
-        "starting_xi": starting_xi,
-        "bench": bench,
-        "formation": f"{best_formation[0]}-{best_formation[1]}-{best_formation[2]}",
-        "captain_id": captain_id,
-        "vice_captain_id": vice_captain_id,
-    }
     return {
         "starting_xi": starting_xi,
         "bench": bench,
