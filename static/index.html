@@ -141,24 +141,38 @@
    font-size: 0.65rem; background: var(--accent); color: #0b0f19;
    padding: 1px 4px; border-radius: 4px; font-weight: 800;
  }
-#h2hPanel button[onclick*="closeH2H"],
-.h2h-close {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #cbd5e1;
-  padding: 5px 12px;
-  border-radius: 8px;
-  font-size: 0.8rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+#h2hPanel {
+  padding: 18px 20px;
 }
 
-#h2hPanel button[onclick*="closeH2H"]:hover,
-.h2h-close:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.25);
-  color: #f8fafc;
+.h2h-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.h2h-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.h2h-legend {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.h2h-legend ul {
+  margin: 8px 0 0 18px;
+  padding: 0;
 }
 .table-wrap {
   width: 100%;
@@ -387,7 +401,7 @@
   <div class="controls" id="leagueBar" style="margin-bottom: 16px; display: none;">
     <label class="field">
       Select Mini-League
-      <select id="leagueSelect" onchange="loadSelectedLeague()"></select>
+      <select id="leagueSelect" onchange="loadSelectedLeague(this.value)"></select>
     </label>
     <label class="field">
         Target GW
@@ -447,7 +461,7 @@
         <span>No obvious injury or cold-form flag—just the best value/momentum swap available at that position.</span>
       </div>
       <div class="helper-item">
-        <strong>Banked FTs (Free Transfers)</strong>
+        <strong>FTs Available (Free Transfers)</strong>
         <span>Calculated exact to the 5-FT cap; Wildcard and Free Hit preserve your banked transfers.</span>
       </div>
       <div class="helper-item">
@@ -472,7 +486,7 @@
           <th>Team / Manager</th>
           <th>GW Pts</th>
           <th>Total</th>
-          <th>Banked FTs</th>
+          <th>Available FTs</th>
           <th>
             Predicted Moves (v1)
             <button class="th-help-btn" type="button" title="How predicted moves work" onclick="toggleHelper()">?</button>
@@ -485,14 +499,23 @@
     </table>
   </div>
 <div class="helper-panel" id="h2hPanel">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-      <div id="h2hTitle" style="color: var(--text); font-weight: 600;">
-        Head-to-Head Differential Check
-      </div>
+  <div class="h2h-header">
+    <div id="h2hTitle" style="color: var(--text); font-weight: 600;"></div>
+    <div class="h2h-header-actions">
+      <button class="th-help-btn" type="button" title="What H2H tags mean" onclick="toggleH2hLegend()">?</button>
       <button class="h2h-close" type="button" onclick="closeH2H()">✕ Close</button>
     </div>
-    <div class="h2h-grid" id="h2hBody"></div>
   </div>
+  <div class="h2h-grid" id="h2hBody"></div>
+  <div id="h2hLegend" class="h2h-legend" style="display: none;">
+    <strong>Manager Profile Tags</strong>
+    <ul>
+      <li><strong>Patient / No Hits:</strong> Rarely takes point hits (-4/-8) and tends to roll or wait on transfers.</li>
+      <li><strong>Deadline Waiter:</strong> Typically locks in moves close to the gameweek deadline rather than early in the week.</li>
+      <li><strong>Template:</strong> Heavy overlap with popular ownership/EO picks and consensus transfers.</li>
+    </ul>
+  </div>
+</div>
   <script>
 function toggleHelper() {
       const panel = document.getElementById('helperPanel');
@@ -509,9 +532,22 @@ function toggleTeamIdHelper() {
 let h2hRivalId = null;
     let h2hMode = 'actual';
 
-    function closeH2H() {
-      document.getElementById('h2hPanel').classList.remove('open');
-    }
+    function toggleH2hLegend() {
+  const legend = document.getElementById('h2hLegend');
+  if (!legend) return;
+  const opening = legend.style.display === 'none';
+  legend.style.display = opening ? 'block' : 'none';
+  if (opening) {
+    legend.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+function closeH2H() {
+  const panel = document.getElementById('h2hPanel');
+  if (panel) panel.classList.remove('open');
+  const legend = document.getElementById('h2hLegend');
+  if (legend) legend.style.display = 'none';
+}
 
     function setH2HMode(mode) {
       h2hMode = mode;
@@ -711,6 +747,22 @@ function populateTargetGwOptions(latestGw) {
     opt.textContent = `GW${gw}`;
     if (gw === maxSelectableGw) opt.selected = true;
     gwSelect.appendChild(opt);
+  }
+}
+function resetH2H() {
+  h2hRivalId = null;
+  const panel = document.getElementById('h2hPanel');
+  if (panel) panel.classList.remove('open');
+  const legend = document.getElementById('h2hLegend');
+  if (legend) legend.style.display = 'none';
+  const body = document.getElementById('h2hBody');
+  if (body) body.innerHTML = '';
+}
+
+function onLeagueChange(leagueId) {
+  resetH2H();
+  if (typeof loadLeague === 'function') {
+    loadLeague(leagueId);
   }
 }
     async function findMyLeagues() {
