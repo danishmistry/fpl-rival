@@ -30,6 +30,23 @@
     #myTeamInput { width: 220px; }
     #targetGw { width: 80px; }
     #leagueSelect { min-width: 220px; max-width: 300px; }
+    .league-field { position: relative; }
+    .league-loading {
+      position: absolute; top: 100%; left: 0; margin-top: 5px;
+      display: inline-flex; align-items: center; gap: 6px;
+      color: var(--accent); font-size: 0.72rem; white-space: nowrap;
+    }
+    .league-loading[hidden] { display: none; }
+    .league-spinner {
+      width: 12px; height: 12px; border-radius: 50%;
+      border: 2px solid rgba(56, 189, 248, 0.2);
+      border-top-color: var(--accent);
+      animation: league-spin 0.8s linear infinite;
+    }
+    @keyframes league-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .league-spinner { animation: none; }
+    }
     .toggle-pill {
       display: inline-flex; align-items: center; gap: 6px; margin-top: 16px;
       background: rgba(251, 191, 36, 0.1); border: 1px solid rgba(251, 191, 36, 0.35);
@@ -410,10 +427,14 @@
   </header>
 
   <div class="controls" id="leagueBar" style="margin-bottom: 16px; display: none;">
-    <label class="field">
+    <label class="field league-field">
       Select Mini-League
-<select id="leagueSelect" onchange="resetH2H(); loadSelectedLeague(this.value)"></select>    
-</label>
+      <select id="leagueSelect" onchange="resetH2H(); loadSelectedLeague(this.value)"></select>
+      <span id="leagueLoading" class="league-loading" role="status" aria-live="polite" aria-atomic="true" hidden>
+        <span class="league-spinner" aria-hidden="true"></span>
+        <span>Fetching league data…</span>
+      </span>
+    </label>
     <label class="field">
         Target GW
         <select id="targetGw" aria-label="Target Gameweek" onchange="loadSelectedLeague()">
@@ -750,6 +771,7 @@ function onLeagueChange(leagueId) {
 
       const discoveryId = ++discoveryRequestId;
       ++leagueRequestId;
+      setLeagueLoading(false);
       cachedData = lastData = null;
       resetH2H();
       leagueBar.style.display = 'none';
@@ -791,6 +813,10 @@ function onLeagueChange(leagueId) {
       }
     }
 
+    function setLeagueLoading(loading) {
+      document.getElementById('leagueLoading').hidden = !loading;
+    }
+
     async function loadSelectedLeague() {
       const requestId = ++leagueRequestId;
       resetH2H();
@@ -799,6 +825,7 @@ function onLeagueChange(leagueId) {
       const targetGw = Number(document.getElementById('targetGw').value);
       const status = document.getElementById('status');
       document.getElementById('tbody').innerHTML = '';
+      setLeagueLoading(Boolean(leagueId));
       if (!leagueId) return;
       status.classList.remove('error');
       status.textContent = `Loading GW${targetGw}...`;
@@ -822,6 +849,9 @@ function onLeagueChange(leagueId) {
         if (requestId !== leagueRequestId) return;
         status.classList.add('error');
         status.textContent = `Error loading GW${targetGw}: ${err.message}. Try Refresh League.`;
+      } finally {
+        // Older requests must not hide the spinner for a newer fetch.
+        if (requestId === leagueRequestId) setLeagueLoading(false);
       }
     }
 
