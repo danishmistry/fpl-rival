@@ -192,12 +192,19 @@ async def get_league_dashboard(
             if not el:
                 continue
 
-            projected_squad.append({
+                projected_squad.append({
                 **p,
                 "element": new_id,
                 "id": new_id,
                 "web_name": el.get("web_name", ""),
                 "element_type": el.get("element_type", 3),
+                "ep_next": el.get("ep_next"),
+                "form": el.get("form"),
+                "points_per_game": el.get("points_per_game"),
+                "status": el.get("status", "a"),
+                "chance_of_playing_next_round": el.get(
+                    "chance_of_playing_next_round"
+                ),
                 "pred_score": float(
                     el.get("ep_next")
                     or el.get("form")
