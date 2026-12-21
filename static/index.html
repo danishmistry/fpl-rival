@@ -222,7 +222,9 @@
       </label>
       <label class="field">
         Target GW
-        <input id="targetGw" type="number" min="2" max="38" value="17" />
+        <select id="targetGw" aria-label="Target Gameweek">
+          <!-- populated dynamically in JS -->
+        </select>
       </label>
       <button onclick="findMyLeagues()">Find My Leagues</button>
     </div>
@@ -444,7 +446,19 @@ let cachedData = null;
       if (numMatch) return numMatch[0];
       return null;
     }
+function populateTargetGwOptions(latestGw) {
+  const gwSelect = document.getElementById('targetGw');
+  const maxGw = Math.max(2, Math.min(38, Number(latestGw) || 17));
+  gwSelect.innerHTML = '';
 
+  for (let gw = 2; gw <= maxGw; gw++) {
+    const opt = document.createElement('option');
+    opt.value = gw;
+    opt.textContent = `GW${gw}`;
+    if (gw === maxGw) opt.selected = true;
+    gwSelect.appendChild(opt);
+  }
+}
     async function findMyLeagues() {
       const raw = document.getElementById('myTeamInput').value;
       const status = document.getElementById('status');
@@ -473,6 +487,7 @@ let cachedData = null;
           status.textContent = `No classic leagues found for ${data.team_name || 'team #' + teamId}.`;
           return;
         }
+        populateTargetGwOptions(data.current_gw);
 
         const sorted = [...data.leagues].sort((a, b) => {
           if (a.league_type === b.league_type) return 0;
