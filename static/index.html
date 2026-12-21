@@ -210,9 +210,9 @@
 /* Graphical H2H Pitch View */
 .h2h-pitches {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 16px;
-  margin-top: 12px;
+  align-items: start;
 }
 
 @media (max-width: 768px) {
@@ -236,6 +236,8 @@
   font-size: 0.9rem;
   font-weight: 600;
   border-bottom: 1px solid var(--border, #2a2a40);
+  align-items: center; 
+  gap: 8px;
 }
 
 .behavior-tags {
@@ -243,6 +245,7 @@
   flex-wrap: wrap;
   gap: 6px;
   padding: 8px 14px 0;
+  margin-bottom: 10px;
 }
 
 .behavior-tag {
@@ -275,8 +278,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-width: 58px;
-  max-width: 78px;
+  min-width: 0;
+  max-width: 88px;
   text-align: center;
   position: relative;
 }
@@ -316,6 +319,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 76px;
+  min-width: 0;
 }
 
 .badge-cap, .badge-new {
@@ -578,8 +582,9 @@ let h2hRivalId = null;
       .map(t => `<span class="behavior-tag">${t}</span>`)
       .join('');
 
-    const diffCount = dataObj.squad.filter(p => !otherSet.has(p)).length;
-    const sharedCount = dataObj.squad.filter(p => otherSet.has(p)).length;
+    const squadList = Array.from(new Set(dataObj.squad || []));
+    const diffCount = squadList.filter(p => !otherSet.has(p)).length;
+    const sharedCount = squadList.filter(p => otherSet.has(p)).length;
 
     let pitchHtml = '';
     let benchHtml = '';
@@ -613,9 +618,9 @@ let h2hRivalId = null;
         element_type: posMap[name] || 3,
         is_new: dataObj.added.has(name),
       });
-      const grouped = [1, 2, 3, 4].map(t =>
-        dataObj.squad.map(toNodeObj).filter(p => p.element_type === t)
-      );
+     const grouped = [1, 2, 3, 4].map(t =>
+  squadList.map(toNodeObj).filter(p => p.element_type === t)
+);
       pitchHtml = grouped
         .filter(g => g.length)
         .map(g => `<div class="pitch-row">${g.map(p => renderPlayerNode(p, { pos: p.element_type, isNew: p.is_new })).join('')}</div>`)
@@ -642,7 +647,7 @@ let h2hRivalId = null;
     </div>
   `;
 }
-      let activeTeamId = null;
+let activeTeamId = null;
 let cachedData = null;
 
     function extractTeamId(raw) {
@@ -820,4 +825,3 @@ ${String(t.id) !== String(activeTeamId) ? `<button class="h2h-btn" type="button"
   </footer>
 </body>
 </html>
-   }
