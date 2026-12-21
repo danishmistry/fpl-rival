@@ -21,6 +21,67 @@ app.add_middleware(
 
 fpl = FPLAdapter()
 
+from collections import OrderedDict
+
+_PICKS_CACHE: OrderedDict[tuple[int, int], dict] = OrderedDict()
+_PICKS_CACHE_MAX = 2000
+_PICKS_SEM = asyncio.Semaphore(6)
+
+
+async def _get_cached_picks(entry_id: int, gw: int, is_finalized: bool) -> dict | None:
+    key = (entry_id, gw)
+    if is_finalized and key in _PICKS_CACHE:
+        _PICKS_CACHE.move_to_end(key)
+        return _PICKS_CACHE[key]
+
+    try:
+        async with _PICKS_SEM:
+            data = await fpl.get_entry_picks(entry_id, gw)
+    except Exception:
+        return None
+
+    if is_finalized and isinstance(data, dict):
+        _PICKS_CACHE[key] = data
+        _PICKS_CACHE.move_to_end(key)
+        while len(_PICKS_CACHE) > _PICKS_CACHE_MAX:
+            _PICKS_CACHE.popitem(last=False)
+    return data
+
+
+async def build_captain_history(
+    entry_id: int,
+    picks_gw: int,
+    current_gw: int,
+    window: int = 3,
+) -> tuple[dict[int, int], int | None]:
+    gws = [gw for gw in range(max(1, picks_gw - window), picks_gw) if gw >= 1]
+    if not gws:
+        return {}, None
+
+    results = await asyncio.gather(
+        *(_get_cached_picks(entry_id, gw, is_finalized=(gw < current_gw)) for gw in gws)
+    )
+
+    history: dict[int, int] = {}
+    last_captain_id: int | None = None
+    samples = 0
+
+    for gw, data in zip(gws, results):
+        picks = (data or {}).get("picks") or []
+        if not picks:
+            continue
+        samples += 1
+        cap_pick = next((p for p in picks if p.get("is_captain")), None)
+        if cap_pick and cap_pick.get("element") is not None:
+            cid = int(cap_pick["element"])
+            history[cid] = history.get(cid, 0) + 1
+            if gw == picks_gw - 1:
+                last_captain_id = cid
+
+    if samples:
+        history["_samples"] = samples
+    return history, last_captain_id
+
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 @app.get("/")
@@ -99,7 +160,16 @@ async def get_league_dashboard(
             max_moves=max(fts, 3),
             profile=profile,
         )
-
+        current_gw = next(
+            (e.get("id") for e in events if e.get("is_current")),
+            picks_gw,
+        )
+        captain_history, last_captain_id = await build_captain_history(
+            entry_id=entry_id,
+            picks_gw=picks_gw,
+            current_gw=int(current_gw or picks_gw),
+            window=2,
+        )
 
         swaps = {
             m["element_out"]: m["element_in"]
@@ -108,22 +178,14 @@ async def get_league_dashboard(
         }
         projected_squad = []
         for p in picks:
-            new_id = swaps.get(p["element"], p["element"])
-            el = elements_by_id.get(new_id)
-            if el:
-                item = dict(el)
-                item["is_new"] = new_id != p["element"]
-                projected_squad.append(item)
+            ...
 
-        captain_history: dict[int, int] = {}
-        last_captain_id: int | None = None
-        
         predicted_lineup = predict_lineup(
-        projected_squad,
-        captain_history=captain_history,
-        last_captain_id=last_captain_id,
-        profile=profile,
-)
+            projected_squad,
+            captain_history=captain_history,
+            last_captain_id=last_captain_id,
+            profile=profile,
+        )
         actual_picks = sorted(picks or [], key=lambda x: x.get("position", 99))
 
         def _to_actual_node(pick):
