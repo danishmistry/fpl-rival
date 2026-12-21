@@ -69,11 +69,20 @@ def predict_moves(
     bank: int = 0,
     max_moves: int = 3,
     profile: Optional[dict[str, Any]] = None,
+    transfers: Optional[list[dict[str, Any]]] = None,
+    recently_sold_ids: Optional[set[int]] = None,
 ) -> list[dict[str, Any]]:
     owned_ids = {p["element"] for p in picks}
     if not owned_ids:
         return []
 
+    sold_ids: set[int] = set(recently_sold_ids or ())
+    if not sold_ids and transfers:
+        sold_ids = {
+            int(tx["element_out"])
+            for tx in transfers[:25]
+            if tx.get("element_out") is not None
+        }
     weights = (profile or {}).get("weights", {})
     template_multiplier = float(weights.get("template_multiplier", 1.0))
     form_weight = float(weights.get("form_weight", 1.0))

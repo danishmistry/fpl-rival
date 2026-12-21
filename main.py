@@ -153,6 +153,13 @@ async def get_league_dashboard(
         bank = (picks_data.get("entry_history") or {}).get("bank", 0)
         events = bootstrap.get("events", [])
         profile = profile_manager(transfers, history, events, elements_by_id)
+        recent_transfers = (transfers or [])[:25]
+        recent_gw_cutoff = max(1, picks_gw - 4)
+        recently_sold_ids = {
+            int(tx["element_out"])
+            for tx in recent_transfers
+            if tx.get("element_out") is not None
+            and int(tx.get("event") or 0) >= recent_gw_cutoff
         predicted = predict_moves(
             picks,
             elements_by_id,
