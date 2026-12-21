@@ -498,8 +498,12 @@
         <span>Calculated exact to the 5-FT cap; Wildcard and Free Hit preserve your banked transfers.</span>
       </div>
       <div class="helper-item">
+        <strong>Rolling Transfers</strong>
+        <span>With at least three usable gameweeks, the model uses the most common transfer count across the latest eight normal gameweeks, giving recent weeks more weight. Wildcard and Free Hit weeks are excluded. This can predict no moves or leave free transfers unused. With less history, it uses the previous transfer allowance.</span>
+      </div>
+      <div class="helper-item">
         <strong>Ranked Moves & -4 Hits</strong>
-        <span>Predicted moves are ranked by likelihood. Any move beyond a rival's banked FTs is tagged <b>-4 hit</b> because it would cost 4 points to make this gameweek. The predicted pitch applies all listed moves, including these potential hits.</span>
+        <span>Moves are ranked by the existing scoring rules. A potential hit is allowed only for historically high hit tolerance, and only if the predicted transfer count needs it. Any move beyond a rival's banked FTs is tagged <b>-4 hit</b> because it would cost 4 points to make this gameweek. The predicted pitch applies all listed moves, including these potential hits.</span>
       </div>
 <div class="helper-item">
         <strong>Self-Scout (Pro)</strong>
@@ -903,7 +907,22 @@ lastData = cachedData;
             return `<div class="pred-item">${m.out} → <strong>${m.in}</strong><span class="pred-reason">[${m.reason}]</span>${hitTag}</div>`;
           }).join('');
         } else {
-          predHtml = '<span class="manager-sub">No weak links</span>';
+          const behaviour = t.profile?.transfer_behaviour;
+          const historyRoll = behaviour?.samples >= 3 && behaviour?.typical_transfer_count === 0;
+          const label = historyRoll && t.fts > 0 && t.fts < 5
+            ? 'Roll predicted — no transfers'
+            : 'No transfers predicted';
+          const reason = historyRoll ? 'Recent transfer history favours making no moves.'
+            : 'No moves selected within the transfer allowance and eligible targets.';
+          predHtml = `<span class="manager-sub" title="${reason}">${label}</span>`;
+        }
+        if (cachedData.is_prediction && !hideMoves) {
+          const moveCount = (t.predictedMoves || []).length;
+          const unused = Math.max(0, Number(t.fts || 0) - moveCount);
+          if (unused > 0) {
+            const capNote = moveCount === 0 && Number(t.fts) >= 5 ? ' (at the 5-FT cap)' : '';
+            predHtml += `<div class="manager-sub">${unused} FT left unused${capNote}</div>`;
+          }
         }
 
         const recentTx = t.transfers.slice(0, 5)
