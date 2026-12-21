@@ -99,6 +99,16 @@ async def get_league_dashboard(
             max_moves=max(fts, 3),
             profile=profile,
         )
+        captain_history: dict[int, int] = {}
+        last_captain_id: int | None = None
+
+        predicted_lineup = predict_lineup(
+            projected_squad,
+            captain_history=captain_history,
+            last_captain_id=last_captain_id,
+            profile=profile,
+        )
+
 
         swaps = {
             m["element_out"]: m["element_in"]
