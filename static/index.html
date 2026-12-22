@@ -437,6 +437,15 @@
 .scout-schedule { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin:16px 0; }
 .scout-schedule button { margin:0; text-align:left; color:var(--text); background:var(--bg); border:1px solid var(--border); font-weight:400; line-height:1.6; }
 .scout-schedule button[aria-pressed="true"] { border-color:var(--accent); }
+
+.pitch-meta { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; padding:8px 14px 0; margin-bottom:10px; flex-wrap:wrap; }
+.pitch-meta .behavior-tags { padding:0; margin:0; flex:1 1 130px; }
+.h2h-points { margin-left:auto; text-align:right; display:flex; flex-direction:column; gap:2px; max-width:220px; color:var(--accent); }
+.h2h-points span { font-size:.72rem; }
+.h2h-points strong { font-size:1.25rem; line-height:1.2; }
+.h2h-points small { color:var(--muted); font-size:.65rem; }
+.player-estimate { margin-top:3px; color:#fff; font-size:.65rem; background:rgba(15,23,42,.65); border-radius:3px; padding:1px 4px; }
+.h2h-estimate-note { color:var(--muted); font-size:.78rem; line-height:1.5; margin-bottom:14px; }
 </style>
 </head>
 <body>
@@ -535,7 +544,7 @@
       </div>
 <div class="helper-item">
         <strong>Scout IQ Pro — preview</strong>
-        <span>A separate five-gameweek plan for your team, based on returns, consistency, minutes and fixtures. Your H2H pitch always uses your actual squad. No payment or subscription is required for this preview.</span>
+        <span>A separate five-gameweek plan for your team, based on returns, consistency, minutes and fixtures. For the upcoming gameweek, enabling Scout shows your recommended transfer scenario in H2H. With Scout off, H2H uses your published team. No payment or subscription is required for this preview.</span>
       </div>
    </div>
       </div>
@@ -654,115 +663,109 @@ function closeH2H() {
       setTimeout(() => panel.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     }
 
-  function renderH2H() {
-  const viewer = lastData?.viewer_team;
-  const me = (viewer && String(viewer.id) === String(activeTeamId))
-    ? viewer
-    : (lastData?.teams || []).find(x => String(x.id) === String(activeTeamId));
-  const rival = (lastData?.teams || []).find(x => String(x.id) === String(h2hRivalId));
+function h2hPoints(lineup, projection, hits = 0) {
+  if (!lineup || !projection || lineup.starting_xi?.length !== 11) return {total:null, reason:'Lineup unavailable'};
+  const ids=lineup.starting_xi.map(p=>String(p.id));
+  if (new Set(ids).size!==11 || !ids.includes(String(lineup.captain_id))) return {total:null,reason:'Complete XI and captain required'};
+  const value=id=>projection.players?.[String(id)];
+  const known=id=>typeof value(id)==='number' && Number.isFinite(value(id));
+  const missing=ids.filter(id=>!known(id));
+  if (missing.length) return {total:null,reason:`${missing.length} player estimate${missing.length===1?'':'s'} unavailable`};
+  const xi=ids.reduce((sum,id)=>sum+value(id),0);
+  const captain=value(lineup.captain_id);
+  return {total:xi+captain-hits,xi,captain,hits};
+}
+function scoutH2HLineup(step) {
+  if (!step?.lineup?.starting_xi) return null;
+  const node=p=>({id:p.id,web_name:p.name,element_type:p.position,is_new:!!p.is_new});
+  return {...step.lineup,starting_xi:step.lineup.starting_xi.map(node),bench:(step.lineup.bench || []).map(node)};
+}
+function renderH2H() {
+  const e=scoutEscape;
+  const viewer=lastData?.viewer_team;
+  const me=(viewer && String(viewer.id)===String(activeTeamId)) ? viewer
+    : (lastData?.teams || []).find(t=>String(t.id)===String(activeTeamId));
+  const rival=(lastData?.teams || []).find(t=>String(t.id)===String(h2hRivalId));
   if (!me || !rival) {
-    document.getElementById('h2hTitle').textContent = 'H2H unavailable';
-    document.getElementById('h2hBody').textContent = !me
+    document.getElementById('h2hTitle').textContent='H2H unavailable';
+    document.getElementById('h2hBody').textContent=!me
       ? (lastData?.viewer_team_error || 'Your team is not available for comparison. Try Refresh League.')
       : 'This rival is not available in the loaded league. Try Refresh League.';
     return;
   }
+  const gw=Number(lastData.target_gw);
+  const isPred=lastData.is_prediction===true;
+  const upcoming=isPred && gw===Number(lastData.current_gw)+1;
+  const useScout=upcoming && document.getElementById('scoutEnabled').checked;
+  const source=lastData.points_projection;
+  const projection=upcoming && source && Number(source.gw)===gw ? source : null;
+  const step=useScout && String(scoutData?.entry_id)===String(activeTeamId)
+    && Number(scoutData?.start_gw)===gw
+    ? scoutData.steps?.find(s=>Number(s.gw)===gw) : null;
+  const myLineup=useScout ? scoutH2HLineup(step) : me.actual_lineup;
+  const rivalLineup=isPred ? rival.predicted_lineup : rival.actual_lineup;
+  const ids=lineup=>new Set([...(lineup?.starting_xi || []),...(lineup?.bench || [])].map(p=>String(p.id)));
+  const mySet=ids(myLineup), rivalSet=ids(rivalLineup);
+  const canCompare=!!myLineup && !!rivalLineup;
+  const scoutMoves=step?.moves || (step?.move?[step.move]:[]);
+  const myHits=useScout && step ? Math.max(0,scoutMoves.length-Number(step.fts_before || 0))*4 : 0;
+  const rivalHits=isPred ? Math.max(0,(rival.predictedMoves || []).length-Number(rival.fts || 0))*4 : 0;
+  const myPoints=h2hPoints(myLineup,projection,myHits);
+  const rivalPoints=h2hPoints(rivalLineup,projection,rivalHits);
+  const myLabel=useScout ? `${me.name} (You) · Scout IQ scenario — transfers assumed`
+    : `${me.name} (You)${isPred?` · GW${me.actual_gw} published team`:''}`;
+  document.getElementById('h2hTitle').textContent=`H2H (GW${gw} ${isPred?'Predicted':'Actual'}): ${me.name} vs ${rival.name}`;
 
-  // Labels and selection mode belong to the loaded response, not the dropdown.
-  const gwNum = Number(lastData.target_gw);
-  const isPred = lastData.is_prediction === true;
-  const showMyPred = false;
-  const myData = lineupData(me, showMyPred);
-  const rivalData = lineupData(rival, isPred);
-
-  const mySet = new Set(myData.squad);
-  const rivalSet = new Set(rivalData.squad);
-
-  const modeLabel = isPred ? `GW${gwNum} Predicted` : `GW${gwNum} Actual`;
-  document.getElementById('h2hTitle').textContent =
-    `H2H (${modeLabel}): ${me.name} vs ${rival.name}`;
-
-  const posMap = lastData?.positions || {};
-
-  const renderPlayerNode = (p, opts = {}) => {
-    const isGk = opts.pos === 1;
-    const isNew = !!opts.isNew;
-    const cap = opts.isCap ? 'C' : (opts.isVC ? 'VC' : '');
-    const name = typeof p === 'string' ? p : p.web_name;
-    const abbr = isGk ? 'GK' : (opts.pos === 2 ? 'DEF' : (opts.pos === 3 ? 'MID' : 'FWD'));
-
-    return `
-      <div class="player-node ${isNew ? 'is-new' : ''}">
-        ${isNew ? '<span class="badge-new">NEW</span>' : ''}
-        ${cap ? `<span class="badge-cap">${cap}</span>` : ''}
-        <div class="player-shirt ${isGk ? 'gk' : ''}">${abbr}</div>
-        <div class="player-name" title="${name}">${name}</div>
-      </div>
-    `;
-  };
-
-  const renderPitchCard = (team, label, dataObj, otherSet, usePredictedLineup) => {
-    const tags = (team.profile?.tags || [])
-      .map(t => `<span class="behavior-tag">${t}</span>`)
-      .join('');
-
-    const squadList = Array.from(new Set(dataObj.squad || []));
-    const diffCount = squadList.filter(p => !otherSet.has(p)).length;
-    const sharedCount = squadList.filter(p => otherSet.has(p)).length;
-
-    let pitchHtml = '';
-    let benchHtml = '';
-    let formationLabel = '';
-
-    const activeLineup = dataObj.lineup;
-
-    if (activeLineup) {
-      const lineup = activeLineup;
-      formationLabel = lineup.formation ? ` · ${lineup.formation}` : '';
-
-      const byType = (type) => lineup.starting_xi.filter(p => p.element_type === type);
-
-      const rowHtml = (players) =>
-        `<div class="pitch-row">${players.map(p => renderPlayerNode(p, {
-          pos: p.element_type,
-          isNew: usePredictedLineup ? p.is_new : false,
-          isCap: p.id === lineup.captain_id,
-          isVC: p.id === lineup.vice_captain_id,
-        })).join('')}</div>`;
-
-      pitchHtml = rowHtml(byType(1)) + rowHtml(byType(2)) + rowHtml(byType(3)) + rowHtml(byType(4));
-
-      if (lineup.bench?.length) {
-        benchHtml = `<div class="bench-strip">${lineup.bench.map(p => renderPlayerNode(p, {
-          pos: p.element_type,
-          isNew: usePredictedLineup ? p.is_new : false,
-        })).join('')}</div>`;
-      }
+  function renderPlayer(p,lineup,allowNew) {
+    const position=p.element_type;
+    const cap=p.id===lineup.captain_id?'C':p.id===lineup.vice_captain_id?'VC':'';
+    const estimate=projection?.players?.[String(p.id)];
+    const points=typeof estimate==='number' && Number.isFinite(estimate)?`${estimate.toFixed(1)} pts`:'— pts';
+    return `<div class="player-node ${allowNew && p.is_new?'is-new':''}">
+      ${allowNew && p.is_new?'<span class="badge-new">NEW</span>':''}
+      ${cap?`<span class="badge-cap">${cap}</span>`:''}
+      <div class="player-shirt ${position===1?'gk':''}">${{1:'GK',2:'DEF',3:'MID',4:'FWD'}[position] || ''}</div>
+      <div class="player-name" title="${e(p.web_name)}">${e(p.web_name)}</div>
+      ${upcoming?`<div class="player-estimate" title="FPL next-gameweek estimate, before captain multiplier">${points}</div>`:''}
+    </div>`;
+  }
+  function card(team,label,lineup,otherSet,allowNew,points,isOwn) {
+    const tags=(team.profile?.tags || []).map(t=>`<span class="behavior-tag">${e(t)}</span>`).join('');
+    const own=ids(lineup);
+    const shared=[...own].filter(id=>otherSet.has(id)).length;
+    const comparison=canCompare?`${own.size-shared} Diff · ${shared} Shared`:'';
+    const breakdown=points.total!==null ? `XI ${points.xi.toFixed(1)} + captain ${points.captain.toFixed(1)} − hits ${points.hits.toFixed(0)}`
+      : (projection?points.reason:'Next-gameweek estimates unavailable. Refresh League.');
+    const badge=upcoming?`<div class="h2h-points" title="${e(breakdown)}">
+      <span>Est. GW${gw} points</span><strong>${points.total===null?'Unavailable':points.total.toFixed(1)}</strong>
+      <small>${points.total===null?e(breakdown):`Captain ×2${points.hits?` · −${points.hits} hit`:''}`}</small></div>`:'';
+    let pitch='',bench='';
+    if (lineup) {
+      pitch=[1,2,3,4].map(pos=>`<div class="pitch-row">${lineup.starting_xi.filter(p=>p.element_type===pos).map(p=>renderPlayer(p,lineup,allowNew)).join('')}</div>`).join('');
+      if (lineup.bench?.length) bench=`<div class="bench-strip">${lineup.bench.map(p=>renderPlayer(p,lineup,allowNew)).join('')}</div>`;
     } else {
-      // Never silently substitute last week's actual team for a missing prediction.
-      pitchHtml = '<div class="manager-sub">Lineup unavailable. Refresh League to retry.</div>';
+      const message=isOwn && useScout ? (scoutLoading?'Loading Scout IQ scenario…':scoutError || 'Scout IQ scenario unavailable for this gameweek. Refresh League to retry.')
+        : 'Lineup unavailable. Refresh League to retry.';
+      pitch=`<div class="manager-sub">${e(message)}</div>`;
     }
-
-    return `
-      <div class="pitch-card">
-        <div class="pitch-card-header">
-          <span>${label}${formationLabel}</span>
-          <span style="font-size:0.75rem; color: var(--muted, #94a3b8);">${diffCount} Diff · ${sharedCount} Shared</span>
-        </div>
-        ${tags ? `<div class="behavior-tags">${tags}</div>` : ''}
-        <div class="pitch">${pitchHtml}</div>
-        ${benchHtml}
-      </div>
-    `;
-  };
-
-  document.getElementById('h2hBody').innerHTML = `
-    <div class="h2h-pitches">
-      ${renderPitchCard(me, `${me.name} (You)${isPred && !showMyPred ? ` · GW${me.actual_gw} actual squad` : ''}`, myData, rivalSet, showMyPred)}
-      ${renderPitchCard(rival, rival.name, rivalData, mySet, isPred)}
-    </div>
-  `;
+    return `<div class="pitch-card">
+      <div class="pitch-card-header"><span>${e(label)}${lineup?.formation?` · ${e(lineup.formation)}`:''}</span>
+      <span class="manager-sub">${comparison}</span></div>
+      <div class="pitch-meta"><div class="behavior-tags">${tags}</div>${badge}</div>
+      <div class="pitch">${pitch}</div>${bench}</div>`;
+  }
+  let summary='';
+  if (upcoming) {
+    const difference=myPoints.total!==null && rivalPoints.total!==null ? myPoints.total-rivalPoints.total : null;
+    summary=`<div class="h2h-estimate-note">${difference===null?'':`<strong>Projected difference: ${difference>=0?'+':''}${difference.toFixed(1)} pts for you.</strong> `}
+      FPL next-gameweek estimates · starting XI plus captain’s extra points, minus transfer hits. Bench excluded; no chips or automatic substitutions assumed. Player labels are before captaincy. Estimates are not guarantees.</div>`;
+  }
+  document.getElementById('h2hBody').innerHTML=`${summary}<div class="h2h-pitches">
+    ${card(me,myLabel,myLineup,rivalSet,useScout,myPoints,true)}
+    ${card(rival,rival.name,rivalLineup,mySet,isPred,rivalPoints,false)}
+  </div>`;
 }
+
 let activeTeamId = null;
 let cachedData = null;
 let lastData = null;
@@ -917,6 +920,8 @@ function onLeagueChange(leagueId) {
 
 let scoutRequestId = 0;
 let scoutData = null;
+let scoutLoading = false;
+let scoutError = '';
 let scoutGwIndex = 0;
 function scoutEscape(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -931,7 +936,8 @@ function toggleScoutIQ() {
   document.getElementById('scoutPanel').hidden = !enabled;
   renderTable();
   if (enabled) loadScoutIQ();
-  else { scoutRequestId++; scoutData=null; }
+  else { scoutRequestId++; scoutData=null; scoutLoading=false; scoutError=''; }
+  if (h2hRivalId) renderH2H();
 }
 async function loadScoutIQ() {
   if (!document.getElementById('scoutEnabled').checked || !activeTeamId) return;
@@ -940,7 +946,8 @@ async function loadScoutIQ() {
   const status=document.getElementById('scoutStatus');
   document.getElementById('scoutPanel').hidden=false;
   document.getElementById('scoutContent').innerHTML='';
-  scoutData=null;
+  scoutData=null; scoutLoading=true; scoutError='';
+  if (h2hRivalId) renderH2H();
   status.textContent='Reviewing recent returns, minutes and the next five fixtures…';
   try {
     const response=await fetch(`/api/entries/${encodeURIComponent(entryId)}/scout`);
@@ -953,7 +960,13 @@ async function loadScoutIQ() {
     renderScoutIQ();
   } catch(error) {
     if (requestId!==scoutRequestId) return;
-    status.textContent=`Scout IQ unavailable: ${error.message}`;
+    scoutError=`Scout IQ unavailable: ${error.message}`;
+    status.textContent=scoutError;
+  } finally {
+    if (requestId===scoutRequestId) {
+      scoutLoading=false;
+      if (h2hRivalId) renderH2H();
+    }
   }
 }
 function toggleScoutHelp(force) {

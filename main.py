@@ -1,5 +1,6 @@
 ﻿from collections import OrderedDict
 import asyncio
+import math
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query
@@ -105,6 +106,24 @@ async def get_entry_leagues(entry_id: int):
             for league in summary.get("leagues", {}).get("classic", [])
         ],
     }
+
+
+def _next_points_projection(bootstrap):
+    """Keep official next-GW estimates separate from recommendation scores."""
+    gw = next((e["id"] for e in bootstrap.get("events", []) if e.get("is_next")), None)
+    if gw is None:
+        return None
+    players = {}
+    for player in bootstrap.get("elements", []):
+        raw = player.get("ep_next")
+        try:
+            value = float(raw) if raw is not None and str(raw).strip() else None
+        except (TypeError, ValueError):
+            value = None
+        if value is not None and not math.isfinite(value):
+            value = None
+        players[str(player["id"])] = value
+    return {"gw": gw, "source": "FPL ep_next", "players": players}
 
 
 @app.get("/api/leagues/{league_id}")
@@ -282,6 +301,7 @@ async def get_league_dashboard(
         "viewer_team": viewer_team,
         "viewer_team_error": viewer_team_error,
         "rank_basis": "Current mini-league rank (not historical rank)",
+        "points_projection": _next_points_projection(bootstrap) if is_prediction else None,
     }
 
 
