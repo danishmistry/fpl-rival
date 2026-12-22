@@ -461,6 +461,23 @@
 .scout-information summary:focus-visible { outline:2px solid var(--accent); outline-offset:4px; border-radius:3px; }
 .information-icon { display:inline-flex; align-items:center; justify-content:center; width:17px; height:17px; border:1px solid currentColor; border-radius:50%; font-size:.7rem; font-weight:700; font-style:normal; line-height:1; }
 .scout-information[open] summary { margin-bottom:4px; }
+/* Compact controls and independent information cards. */
+.controls .toggle-pill { align-self:flex-end; min-height:40px; box-sizing:border-box; margin-top:0; line-height:1.2; }
+.controls .toggle-pill input[type="checkbox"] { appearance:auto; width:16px; height:16px; min-width:16px; padding:0; margin:0; flex:0 0 16px; }
+.th-help-btn { flex-shrink:0; min-width:20px; width:20px; height:20px; }
+.h2h-close { flex-shrink:0; white-space:nowrap; margin-top:0; }
+.news-actions { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+.news-actions button { margin-top:0; }
+.scout-grid { align-items:start; grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr)); }
+.scout-card { min-width:0; overflow-wrap:anywhere; }
+.scout-information summary { min-height:32px; }
+.site-footer a { color:var(--accent); display:inline-block; padding:10px; }
+@media(max-width:600px) {
+  .h2h-header { align-items:flex-start; gap:8px; }
+  .h2h-title-group { align-items:flex-start; }
+  .h2h-title-group .th-help-btn { margin:2px 0 0; }
+  #newsCentre > div:first-child { flex-wrap:wrap; }
+}
 </style>
 </head>
 <body>
@@ -571,10 +588,10 @@
     <button id="newsCentreButton" type="button" aria-expanded="false" aria-controls="newsCentre" onclick="toggleNewsCentre()">News Centre</button>
   </div>
   <section id="newsCentre" hidden style="background:#141c2b;border:1px solid #344359;border-radius:12px;padding:20px;margin-bottom:20px">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>News Centre</h2><button type="button" onclick="loadNewsCentre()">Refresh news</button></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>News Centre</h2><div class="news-actions"><button type="button" onclick="loadNewsCentre()">Refresh news</button><button class="h2h-close" type="button" onclick="closeNewsCentre()">✕ Close</button></div></div>
     <p class="scout-note">Reviewed official news and podcast notes. Interpretations are approved by the site publisher. Expired and withdrawn items are hidden. Later reports may supersede earlier ones.</p>
     <p id="newsStatus" role="status"></p><div id="newsItems" class="scout-grid"></div>
-    <p><a href="/static/scout-review.html">Publisher review workspace</a></p>
+    <!-- Publisher workspace remains available directly at /static/scout-review.html. -->
   </section>
   <div class="table-wrap">
     <table class="grid">
@@ -605,7 +622,7 @@
     <button id="scoutRefreshButton" type="button" onclick="loadScoutIQ()" hidden>Refresh plan</button></div>
   <div id="scoutHelp" class="scout-help" role="region" aria-labelledby="scoutHelpTitle" hidden>
     <strong id="scoutHelpTitle">How this recommendation works</strong>
-    <div id="scoutHelpText">Enable Scout IQ Pro to see the methodology.</div>
+    <div id="scoutHelpText">Enable Scout IQ Pro to see how we choose your recommendations.</div>
   </div>
   <p class="scout-note">Your next five gameweeks, refreshed as results, minutes and fixtures change.</p>
   <div id="scoutStatus" role="status" aria-live="polite" class="scout-note"></div>
@@ -788,8 +805,8 @@ function renderH2H() {
   let summary='';
   if (upcoming) {
     const difference=myPoints.total!==null && rivalPoints.total!==null ? myPoints.total-rivalPoints.total : null;
-    summary=`<div class="h2h-estimate-note">${difference===null?'':`<strong>Projected difference: ${difference>=0?'+':''}${difference.toFixed(1)} pts for you.</strong> `}
-      FPL next-gameweek estimates · starting XI plus captain’s extra points, minus transfer hits. Bench excluded; no chips or automatic substitutions assumed. Player labels are before captaincy. Estimates are not guarantees.</div>`;
+    summary=`<div class="h2h-estimate-note">${difference===null?'':`<strong>Estimated difference: ${difference>=0?'+':''}${difference.toFixed(1)} pts for you.</strong> `}
+      FPL next-gameweek estimates · starting 11 plus your captain’s extra points, minus transfer hits. Bench excluded; no chips or automatic substitutions assumed. Player labels are before captaincy. Estimates are not guarantees.</div>`;
   }
   document.getElementById('h2hBody').innerHTML=`${summary}<div class="h2h-pitches">
     ${card(me,myLabel,myLineup,rivalSet,useScout,myPoints,true)}
@@ -987,7 +1004,7 @@ async function loadScoutIQ() {
     if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
     if (String(data.entry_id)!==entryId) throw new Error('Plan does not match the selected team.');
     scoutData=data; scoutGwIndex=0;
-    status.textContent=`GW${data.start_gw}–GW${data.end_gw} · Based on your GW${data.source_gw} published squad · ${data.fts} FT · £${Number(data.bank).toFixed(1)}m bank`;
+    status.textContent=`GW${data.start_gw}–GW${data.end_gw} · Based on your GW${data.source_gw} published squad · ${data.fts} free transfers · £${Number(data.bank).toFixed(1)}m bank`;
     renderScoutIQ();
   } catch(error) {
     if (requestId!==scoutRequestId) return;
@@ -1022,12 +1039,13 @@ function renderScoutPitch(lineup, step) {
   };
   return `<div class="pitch-card scout-pitch">
     <div class="pitch-card-header"><div class="pitch-heading"><div class="pitch-titleline"><span class="pitch-teamname">${e(viewer?.name || 'Your team')}</span><span class="pitch-formation">${e(lineup.formation)}</span></div><span class="pitch-subtitle">GW${lineup.gw} planned team</span></div></div>
-    <div class="behavior-tags"><span class="behavior-tag">${e(step.action)}</span><span class="behavior-tag">${step.fts_before} FT available</span></div>
+    <div class="behavior-tags"><span class="behavior-tag">${e(step.action)}</span><span class="behavior-tag">${step.fts_before} free transfers available</span></div>
     <div class="pitch">${[1,2,3,4].map(pos=>`<div class="pitch-row">${lineup.starting_xi.filter(p=>p.position===pos).map(node).join('')}</div>`).join('')}</div>
     <div class="bench-strip">${lineup.bench.map(node).join('')}</div>
   </div>`;
 }
 let newsRequestId=0;
+function closeNewsCentre(){document.getElementById('newsCentre').hidden=true;const button=document.getElementById('newsCentreButton');button.setAttribute('aria-expanded','false');button.focus();}
 function toggleNewsCentre(){const panel=document.getElementById('newsCentre');panel.hidden=!panel.hidden;document.getElementById('newsCentreButton').setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden)loadNewsCentre();}
 async function loadNewsCentre(){
   const request=++newsRequestId;const status=document.getElementById('newsStatus');status.textContent='Loading approved news…';document.getElementById('newsItems').innerHTML='';
@@ -1038,7 +1056,7 @@ async function loadNewsCentre(){
 
 function reviewedSourceCards(items) {
   const e=scoutEscape;
-  const effects={recommend:'Shortlist candidate; no rating bonus',avoid:'Do not buy',monitor:'Context only',ruled_out:'Reported ruled out',doubt:'Reported doubt / minutes risk',available:'Reported available; FPL flags still apply'};
+  const effects={recommend:'Worth considering; no extra rating points',avoid:'Do not buy',monitor:'For information',ruled_out:'Reported ruled out',doubt:'May miss out or play fewer minutes',available:'Reported available; check Fantasy Premier League injury warnings'};
   return (items||[]).map(i=>{
     let link=''; try {const u=new URL(i.url); if(u.protocol==='https:') link=`<a href="${e(u.href)}" target="_blank" rel="noopener noreferrer">${e(i.source_name || 'Official source')}</a>`;}catch(_){}
     return `<article class="scout-card"><strong>${e(i.player_name)} · ${e(effects[i.action]||i.action)}</strong><p class="scout-note">GW${e(i.gw_from)}${i.gw_to!==i.gw_from?'–'+e(i.gw_to):''}</p><p>${e(i.summary)}</p>${i.conditions?`<p><strong>Conditions:</strong> ${e(i.conditions)}</p>`:''}<p class="scout-note">${link} · ${e(i.title)}${i.locator?` · ${e(i.locator)}`:''}<br/>Published ${e(i.published_at)} · reviewed ${e(i.reviewed_at)} · expires ${e(i.expires_at)}</p></article>`;
@@ -1054,12 +1072,12 @@ function renderScoutIQ() {
   }
   const lineup=step.lineup;
   const moves=step.moves || (step.move ? [step.move] : []);
-  document.getElementById('scoutHelpText').textContent=`${d.method}\n\n${d.scope}\n${d.candidate_count} non-owned players researched.${d.failed_histories?' Some candidate histories were unavailable.':''}`;
-  const fixtureText=w=>w.fixtures.length ? w.fixtures.map(f=>`${e(f.opponent)} (${f.home?'H':'A'})`).join(' + ') : 'Blank / unscheduled';
+  document.getElementById('scoutHelpText').textContent=`${d.method}\n\n${d.scope}\n${d.candidate_count} players outside your squad checked.${d.failed_histories?' Some candidate histories were unavailable.':''}`;
+  const fixtureText=w=>w.fixtures.length ? w.fixtures.map(f=>`${e(f.opponent)} (${f.home?'Home':'Away'})`).join(' + ') : 'No fixture scheduled';
   const transfer=moves.length ? moves.map((move,i)=>`<div class="scout-transfer">
     <strong>${i+1}. ${e(move.out)} → ${e(move.in)}</strong><p>${e(move.reason)}</p>
-    <p class="scout-note">£${Number(move.price).toFixed(1)}m · +${e(move.rating_gain)} incremental remaining-horizon XI rating (not points).</p>
-    <p class="scout-note">${e(move.affordability)} Market-value bank after this move: £${Number(move.market_bank_after).toFixed(1)}m.</p></div>`).join('')
+    <p class="scout-note">£${Number(move.price).toFixed(1)}m · +${e(move.rating_gain)} improvement in your team rating across the remaining weeks (not predicted points).</p>
+    <p class="scout-note">${e(move.affordability)} Estimated money left after this move: £${Number(move.market_bank_after).toFixed(1)}m.</p></div>`).join('')
     : `<p>${e(step.roll_reason)}</p>`;
   const stepSummary=s=>{
     const planned=s.moves || (s.move?[s.move]:[]);
@@ -1068,21 +1086,21 @@ function renderScoutIQ() {
   document.getElementById('scoutContent').innerHTML=`
     <p class="scout-note">${e(d.notice)}</p>
     ${(d.review_warnings||[]).map(w=>`<p role="status">${e(w)}</p>`).join('')}
-    <details class="scout-information"><summary><span class="information-icon" aria-hidden="true">i</span><strong>Reviewed podcast &amp; team news · GW${step.gw} (${(step.reviewed_inputs||[]).length})</strong></summary><p class="scout-note">Reviewed interpretations, not automatic news coverage. Newer team news takes precedence; older reports are retained here for context. H2H expected points still use FPL’s published estimates.</p><div class="scout-grid">${reviewedSourceCards(step.reviewed_inputs)}</div>${(step.reviewed_inputs||[]).length?'':'<p>No active reviewed inputs for this gameweek. Recommendations use the numerical model.</p>'}</details>
-    <div class="scout-schedule">${d.steps.map((s,i)=>`<button type="button" aria-pressed="${i===scoutGwIndex}" onclick="selectScoutGw(${i})"><strong>GW${s.gw}</strong><br/>${stepSummary(s)}<br/><span class="scout-note">${s.fts_before} FT${s.fts_next===null?' · season ends':` → ${s.fts_next} next GW`}</span></button>`).join('')}</div>
+    <details class="scout-information"><summary><span class="information-icon" aria-hidden="true">i</span><strong>Reviewed podcast &amp; team news · GW${step.gw} (${(step.reviewed_inputs||[]).length})</strong></summary><p class="scout-note">These updates have been checked before publication. We use the latest team news when reports disagree. Head-to-head points estimates still come from Fantasy Premier League.</p><div class="scout-grid">${reviewedSourceCards(step.reviewed_inputs)}</div>${(step.reviewed_inputs||[]).length?'':'<p>No reviewed news for this gameweek. Recommendations are based on player results, playing time and fixtures.</p>'}</details>
+    <div class="scout-schedule">${d.steps.map((s,i)=>`<button type="button" aria-pressed="${i===scoutGwIndex}" onclick="selectScoutGw(${i})"><strong>GW${s.gw}</strong><br/>${stepSummary(s)}<br/><span class="scout-note">${s.fts_before} free transfers${s.fts_next===null?' · season ends':` → ${s.fts_next} next gameweek`}</span></button>`).join('')}</div>
     <div class="scout-grid"><div class="scout-card"><h3>GW${step.gw} · ${e(step.action)}</h3>${transfer}
-      <p class="scout-note">${step.fts_before} FT before · ${step.transfers_used} used · ${step.fts_after} remaining · ${step.fts_next===null?'Season ends.':`${step.fts_next} available next GW.`}<br/>Provisional bank: £${Number(step.bank_before).toFixed(1)}m → £${Number(step.bank_after).toFixed(1)}m.</p></div>
-    <div class="scout-card"><h3>${moves.length?'Alternatives to the final move':'Alternatives to review'}</h3>${step.alternatives.length?step.alternatives.map(a=>`<p><strong>${e(a.out)} → ${e(a.in)}</strong><br/>${e(a.reason)}<br/><span class="scout-note">${e(a.affordability)}</span></p>`).join(''):'No other qualifying options in the researched shortlist.'}</div></div>
-    <h3>Five-gameweek lineup plan</h3><p class="scout-note">${e(d.lineup_basis)} Future weeks assume current availability continues. Recheck each deadline.</p>
+      <p class="scout-note">${step.fts_before} free transfers before · ${step.transfers_used} used · ${step.fts_after} remaining · ${step.fts_next===null?'Season ends.':`${step.fts_next} available next gameweek.`}<br/>Estimated money available: £${Number(step.bank_before).toFixed(1)}m → £${Number(step.bank_after).toFixed(1)}m.</p></div>
+    <div class="scout-card"><h3>${moves.length?'Alternatives to the final move':'Alternatives to review'}</h3>${step.alternatives.length?step.alternatives.map(a=>`<p><strong>${e(a.out)} → ${e(a.in)}</strong><br/>${e(a.reason)}<br/><span class="scout-note">${e(a.affordability)}</span></p>`).join(''):'No other suitable transfers found among the players checked.'}</div></div>
+    <h3>Five-gameweek lineup plan</h3><p class="scout-note">${e(d.lineup_basis)} Later weeks assume players remain available. Check team news before each deadline.</p>
     <div class="scout-tabs" role="tablist" aria-label="Gameweek">${d.lineups.map((l,i)=>`<button type="button" role="tab" aria-selected="${i===scoutGwIndex}" onclick="selectScoutGw(${i})">GW${l.gw}</button>`).join('')}</div>
     ${renderScoutPitch(lineup,step)}
     <p class="scout-note">Bench: reserve goalkeeper, then substitute priority. Check availability flags before each deadline.</p>
     <h3 style="margin-top:20px">Your squad: hold, sell or monitor</h3>
     <div class="scout-grid">${step.players.map(p=>`<article class="scout-card"><h3>${e(p.name)} · ${e(p.decision)}</h3>
-    <p>${e(p.ppg)} points/GW · ${Math.round(p.consistency*100)}% with 4+ points · ${p.samples} completed GWs</p>
+    <p>${e(p.ppg)} points per gameweek · ${Math.round(p.consistency*100)}% with 4+ points · ${p.samples} completed gameweeks</p>
     <p class="scout-note">${e(p.role)} ${e(p.confidence)}</p>
     <p class="scout-note">${p.weeks.map(w=>`GW${w.gw}: ${fixtureText(w)}`).join('<br/>')}</p>
-    <details class="scout-information"><summary><span class="information-icon" aria-hidden="true">i</span><span>Information</span></summary><p class="scout-note">${e(p.underlying)}</p></details></article>`).join('')}</div>
+    <details class="scout-information" name="scout-player-information"><summary><span class="information-icon" aria-hidden="true">i</span><span>Information</span></summary><p class="scout-note">${e(p.underlying)}</p></details></article>`).join('')}</div>
     `;
 }
 
@@ -1185,6 +1203,7 @@ ${String(t.id) !== String(activeTeamId) ? `<button class="h2h-btn" type="button"
   </script>
   <footer class="site-footer">
     Unofficial tool. Uses public Fantasy Premier League data and is not affiliated with or endorsed by the Premier League.
+    <br/><a href="mailto:fplrival.feedback@outlook.com">Contact me</a>
   </footer>
 </body>
 </html>

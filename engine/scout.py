@@ -95,19 +95,19 @@ def player_evidence(player, summary, fixtures, teams, weeks, completed):
     if len(xgi_rows) == len(rows):
         xgi = sum(number(h['expected_goal_involvements']) for h in rows)
         actual = sum(number(h.get('goals_scored')) + number(h.get('assists')) for h in rows)
-        underlying = f'{xgi:.1f} xGI versus {actual:g} goals + assists over the sample. Context only; not used to override the rating.'
+        underlying = f'Chance quality suggests about {xgi:.1f} goals and assists combined; the player actually recorded {actual:g} across the matches checked. This is extra context and does not change our rating.'
     else:
-        underlying = 'Underlying data incomplete; no underlying-stat adjustment.'
-    role = f'{minutes:.0f} minutes per fixture; {start_share:.0%} start/60-minute proxy.'
+        underlying = 'Chance-quality data is incomplete. It does not affect this recommendation.'
+    role = f'{minutes:.0f} minutes per match on average. Regular-start estimate: {start_share:.0%}, using starts or appearances of at least 60 minutes when starts are unavailable.'
     if penalty:
-        role += ' Listed first in penalty order; not a guarantee.'
+        role += ' Listed as first-choice penalty taker, but this can change.'
     return {'id':player['id'],'name':player.get('web_name',''), 'position':player['element_type'],
             'team':player.get('team'),'price':number(player.get('now_cost'))/10,
             'score':round(sum(w['score'] for w in fx_by_week),2), 'weeks':fx_by_week,
             'ppg':round(ppg,2),'consistency':round(consistency,2),'minutes':round(minutes),
             'samples':len(observed),'role':role,'underlying':underlying,
             'available':not unavailable and chance >=75 and status != 'd',
-            'status':status,'confidence':'Limited sample' if len(observed)<3 else 'Recent evidence available',
+            'status':status,'confidence':'Only a few recent gameweeks available' if len(observed)<3 else 'Based on recent matches',
             'penalties':penalty}
 
 
@@ -206,8 +206,8 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw, review
                                        'reviewed_inputs':relevant(incoming.get('reviewed_inputs',[]),gw,bootstrap.get('events',[]),now),
                                        'rating_gain':gain,'week_gain':immediate_gain,'price':incoming['price'],
                                        'market_bank_after':round((bank-cost)/10,1),'cost_tenths':cost,
-                                       'reason':f"{incoming['ppg']:.1f} recent points/GW; {incoming['minutes']} minutes/fixture; {incoming['consistency']:.0%} of sampled GWs with 4+ points.",
-                                       'affordability':'Provisional: confirm your selling price and bank in FPL.'})
+                                       'reason':f"{incoming['ppg']:.1f} points per gameweek recently; {incoming['minutes']} minutes per match on average; {incoming['consistency']:.0%} of gameweeks checked returned at least 4 points.",
+                                       'affordability':'Check your exact selling price and available money in Fantasy Premier League before making this move.'})
             candidates.sort(key=lambda c:(c['rating_gain'],c['week_gain']),reverse=True)
             if not candidates:
                 break
@@ -232,7 +232,7 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw, review
                       'fts_before':ft_before,'transfers_used':len(moves),
                       'fts_after':free_transfers,'fts_next':next_fts if gw<38 else None,
                       'bank_before':round(bank_before/10,1),'bank_after':round(bank/10,1),
-                      'roll_reason':None if move else ('No free transfer available; retain the squad without a hit.' if ft_before==0 else 'No qualifying affordable move improves both this week and the remaining horizon. Retain the squad.'),
+                      'roll_reason':None if move else ('Keep your team this week. You have no free transfers, and this plan avoids points deductions.' if ft_before==0 else 'Save your free transfer. We found no affordable move that improves your team enough both this week and across the rest of the plan.'),
                       'lineup':lineup,'players':players,'reviewed_inputs':relevant(reviewed_items,gw,bootstrap.get('events',[]),now)})
         free_transfers=next_fts
     first=steps[0]
@@ -241,9 +241,9 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw, review
             'steps':steps,'lineups':[step['lineup'] for step in steps],
             'players':first['players'],'candidate_count':len(evidence)-len(owned),
             'lineup_basis':'Each pitch includes all transfers planned up to that gameweek. NEW marks all players brought in that week.',
-            'notice':'Provisional five-week plan, not predicted FPL points. Up to your available free transfers each week; no hits. Unused transfers can be rolled. Squad, bank and free transfers carry forward. Confirm selling prices and unpublished transfers in FPL.',
-            'method':'Last six completed gameweeks: delivered points and 4+ point consistency lead; minutes, starts/60-minute proxy and listed penalty order support them. Fixture difficulty adjusts each fixture by at most 10%; blanks and doubles are counted. Underlying xGI is context only. Each additional transfer must improve that week’s updated XI and the remaining-horizon XI rating by at least 2% (minimum 1 rating unit). Re-score the squad, bank and club limits after each accepted move; stop when no further move qualifies or free transfers run out. Otherwise roll/hold. One FT is added for the next week, capped at five. This is a sequential heuristic, not a globally optimal transfer search.',
-            'scope':'Bounded shortlist: up to 12 candidates per position plus your squad. Planned purchases are retained and sold players are not re-bought during the horizon. Prices, role, form and availability are held constant; no future chips are assumed. Refresh League each gameweek to rebuild from new evidence.'}
+            'notice':'A five-week plan that can change as new information arrives. We only use free transfers, so there are no points deductions. Unused transfers are saved for later, up to five. Each week builds on the previous week’s team and budget. Check your selling prices and any transfers you have already made in Fantasy Premier League. Ratings compare players; they are not predicted points.',
+            'method':'We look at the last six completed gameweeks. Points scored and how often a player gets at least four points matter most. Playing time, regular starts and penalty duties also help. Fixtures make a smaller difference: each match can raise or lower the rating by up to 10%. Weeks with no match or two matches are included.\n\nWe suggest a transfer only when it improves your starting team this week and across the remaining weeks by at least 2%, with a minimum gain of one rating point. This rating is for comparing options; it is not a points forecast. After each move we check your updated squad, budget and club limits again. We can suggest several free transfers, but save them when no suitable improvement is found. You gain one free transfer each week, up to five. We check moves one at a time, so there may be better combinations we have not found.',
+            'scope':'We check up to 12 players in each position, plus your squad and any extra players recommended in reviewed news. Players bought in this plan are kept; players sold are not bought back during the five weeks. We assume current prices, form, playing roles and fitness stay the same, and do not plan future chips. Use Refresh League each gameweek to update the advice.'}
 
 
 
@@ -258,6 +258,6 @@ async def generate_scout(bootstrap,picks_data,fts,start_gw,fetch=public_data):
     summaries={pid:data for pid,data in zip(sorted(ids),results) if isinstance(data,dict)}
     result=build_plan(bootstrap,fixtures,summaries,picks_data,fts,start_gw,list(active.values()))
     result['review_warnings']=reviewed['warnings']
-    result['method'] += " Reviewed podcast recommendations expand the shortlist without adding rating points. Avoid or conditional recommendations and doubtful team news prevent purchases for their scoped week. Confirmed absences receive a zero Scout rating for that week. Newer team news supersedes older reports; positive news cannot override an FPL injury flag. Inputs expire and do not alter the official expected-points values used in H2H."
+    result['method'] += " Reviewed podcast tips add players for us to consider, without boosting their rating. Advice to avoid a player, conditional tips and fitness doubts stop us recommending a purchase for the relevant week. Players confirmed out get a zero rating for that week. We use newer team news when reports disagree, but good news does not remove an official injury warning. Old updates expire. News does not change the official points estimates in head-to-head comparisons."
     result['failed_histories']=sum(isinstance(r,Exception) for r in results)
     return result
