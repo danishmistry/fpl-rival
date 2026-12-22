@@ -1,4 +1,6 @@
 """Scout IQ preview: explainable five-GW advice, independent of rival prediction."""
+from engine.scout_inputs import relevant, apply_to_player
+from engine.scout_store import published_inputs as load_inputs
 import asyncio
 import json
 import time
@@ -127,15 +129,16 @@ def choose_lineup(players, gw):
         return None
     ids={p['id'] for p in best[2]}
     bench=groups[1][1:]+sorted([p for p in players if p['id'] not in ids and p['position']!=1],key=score,reverse=True)
-    captains=sorted([p for p in best[2] if p['position']!=1 and p['available'] and score(p)>0],key=score,reverse=True)
-    node=lambda p:{'id':p['id'],'name':p['name'],'position':p['position'],'score':score(p),'available':p['available']}
+    captains=sorted([p for p in best[2] if p['position']!=1 and p['available'] and not next((w.get('review_caution',False) for w in p['weeks'] if w['gw']==gw),False) and score(p)>0],key=score,reverse=True)
+    node=lambda p:{'id':p['id'],'name':p['name'],'position':p['position'],'score':score(p),'available':p['available'] and not next((w.get('review_ruled_out',False) or w.get('review_caution',False) for w in p['weeks'] if w['gw']==gw),False)}
     return {'gw':gw,'formation':'-'.join(map(str,best[1])),'starting_xi':[node(p) for p in best[2]],
             'bench':[node(p) for p in bench], 'captain_id':captains[0]['id'] if captains else None,
             'vice_captain_id':captains[1]['id'] if len(captains)>1 else None,
             'score':round(best[0],2)}
 
 
-def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw):
+def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw, reviewed_items=None, now=None):
+    reviewed_items=reviewed_items or []
     weeks=list(range(start_gw,min(38,start_gw+4)+1))
     if not weeks:
         raise ValueError('No remaining gameweeks this season.')
@@ -150,7 +153,7 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw):
     for pid, summary in summaries.items():
         if pid in elements and isinstance(summary,dict):
             p=player_evidence(elements[pid],summary,fixtures,teams,weeks,completed)
-            if p is not None: evidence[pid]=p
+            if p is not None: evidence[pid]=apply_to_player(p,reviewed_items,bootstrap.get('events',[]),now)
     missing=[pid for pid in owned if pid not in evidence]
     if missing:
         raise ValueError('Recent match history is missing for one or more squad players. Refresh later; no speculative plan was generated.')
@@ -184,6 +187,8 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw):
                 for incoming in evidence.values():
                     if incoming['id'] in owned_now or incoming['id'] in sold or incoming['position']!=outgoing['position'] or not incoming['available'] or incoming['samples']<3 or incoming['minutes']<60:
                         continue
+                    if next((w.get('review_block_buy',False) for w in incoming['weeks'] if w['gw']==gw),False):
+                        continue
                     if club_counts[incoming['team']] - (incoming['team']==outgoing['team']) >=3:
                         continue
                     cost=number(elements[incoming['id']].get('now_cost'))-number(elements[outgoing['id']].get('now_cost'))
@@ -198,6 +203,7 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw):
                     if gain < max(1.0,baseline_score*.02) or immediate_gain<=0:
                         continue
                     candidates.append({'out':outgoing['name'],'out_id':outgoing['id'], 'in':incoming['name'],'in_id':incoming['id'],
+                                       'reviewed_inputs':relevant(incoming.get('reviewed_inputs',[]),gw,bootstrap.get('events',[]),now),
                                        'rating_gain':gain,'week_gain':immediate_gain,'price':incoming['price'],
                                        'market_bank_after':round((bank-cost)/10,1),'cost_tenths':cost,
                                        'reason':f"{incoming['ppg']:.1f} recent points/GW; {incoming['minutes']} minutes/fixture; {incoming['consistency']:.0%} of sampled GWs with 4+ points.",
@@ -219,7 +225,7 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw):
         for node in lineup['starting_xi']+lineup['bench']:
             node['is_new']=node['id'] in {m['in_id'] for m in moves}
             node['is_planned']=node['id'] in purchased
-        players=[{**p,'decision':('Planned purchase' if p['id'] in purchased else ('Monitor' if not p['available'] or p['minutes']<60 or p['samples']<3 else 'Hold'))} for p in squad]
+        players=[{**p,'decision':('Planned purchase' if p['id'] in purchased else ('Monitor' if not p['available'] or any((w.get('review_caution') or w.get('review_ruled_out')) for w in p['weeks'] if w['gw']==gw) or p['minutes']<60 or p['samples']<3 else 'Hold'))} for p in squad]
         next_fts=min(5,free_transfers+1)
         steps.append({'gw':gw,'action':action,'move':move,'moves':moves,
                       'alternatives':alternatives,
@@ -227,7 +233,7 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw):
                       'fts_after':free_transfers,'fts_next':next_fts if gw<38 else None,
                       'bank_before':round(bank_before/10,1),'bank_after':round(bank/10,1),
                       'roll_reason':None if move else ('No free transfer available; retain the squad without a hit.' if ft_before==0 else 'No qualifying affordable move improves both this week and the remaining horizon. Retain the squad.'),
-                      'lineup':lineup,'players':players})
+                      'lineup':lineup,'players':players,'reviewed_inputs':relevant(reviewed_items,gw,bootstrap.get('events',[]),now)})
         free_transfers=next_fts
     first=steps[0]
     return {'start_gw':start_gw,'end_gw':weeks[-1],'fts':fts,'bank':initial_bank/10,
@@ -244,9 +250,14 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw):
 async def generate_scout(bootstrap,picks_data,fts,start_gw,fetch=public_data):
     owned={p['element'] for p in picks_data.get('picks',[])}
     ids=shortlist(bootstrap.get('elements',[]),owned)
+    reviewed=await asyncio.to_thread(load_inputs,{p['id']:p for p in bootstrap.get('elements',[])})
+    active={i['id']:i for gw in range(start_gw,min(38,start_gw+4)+1) for i in relevant(reviewed['items'],gw,bootstrap.get('events',[]))}
+    ids.update(i['player_id'] for i in active.values() if i['action']=='recommend')
     fixtures=await fetch('fixtures/')
     results=await asyncio.gather(*(fetch(f'element-summary/{pid}/') for pid in sorted(ids)),return_exceptions=True)
     summaries={pid:data for pid,data in zip(sorted(ids),results) if isinstance(data,dict)}
-    result=build_plan(bootstrap,fixtures,summaries,picks_data,fts,start_gw)
+    result=build_plan(bootstrap,fixtures,summaries,picks_data,fts,start_gw,list(active.values()))
+    result['review_warnings']=reviewed['warnings']
+    result['method'] += " Reviewed podcast recommendations expand the shortlist without adding rating points. Avoid or conditional recommendations and doubtful team news prevent purchases for their scoped week. Confirmed absences receive a zero Scout rating for that week. Newer team news supersedes older reports; positive news cannot override an FPL injury flag. Inputs expire and do not alter the official expected-points values used in H2H."
     result['failed_histories']=sum(isinstance(r,Exception) for r in results)
     return result

@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -567,6 +567,15 @@
   </div>  
 <div class="status" id="status">Team ID is required to discover your leagues.</div>
 
+  <div style="display:flex;gap:12px;align-items:center;margin:18px 0">
+    <button id="newsCentreButton" type="button" aria-expanded="false" aria-controls="newsCentre" onclick="toggleNewsCentre()">News Centre</button>
+  </div>
+  <section id="newsCentre" hidden style="background:#141c2b;border:1px solid #344359;border-radius:12px;padding:20px;margin-bottom:20px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>News Centre</h2><button type="button" onclick="loadNewsCentre()">Refresh news</button></div>
+    <p class="scout-note">Reviewed official news and podcast notes. Interpretations are approved by the site publisher. Expired and withdrawn items are hidden. Later reports may supersede earlier ones.</p>
+    <p id="newsStatus" role="status"></p><div id="newsItems" class="scout-grid"></div>
+    <p><a href="/static/scout-review.html">Publisher review workspace</a></p>
+  </section>
   <div class="table-wrap">
     <table class="grid">
       <thead>
@@ -1018,6 +1027,24 @@ function renderScoutPitch(lineup, step) {
     <div class="bench-strip">${lineup.bench.map(node).join('')}</div>
   </div>`;
 }
+let newsRequestId=0;
+function toggleNewsCentre(){const panel=document.getElementById('newsCentre');panel.hidden=!panel.hidden;document.getElementById('newsCentreButton').setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden)loadNewsCentre();}
+async function loadNewsCentre(){
+  const request=++newsRequestId;const status=document.getElementById('newsStatus');status.textContent='Loading approved news…';document.getElementById('newsItems').innerHTML='';
+  try{const r=await fetch('/api/scout/news',{cache:'no-store'});const data=await r.json();if(request!==newsRequestId)return;if(!r.ok)throw Error(data.detail||'News unavailable.');
+    const items=data.items||[];document.getElementById('newsItems').innerHTML=reviewedSourceCards(items);status.textContent=items.length?`${items.length} approved items. Updated ${new Date(data.updated_at).toLocaleString()}.`:'No current approved news yet.';
+  }catch(e){if(request===newsRequestId)status.textContent=e.message+' Use Refresh news to retry.';}
+}
+
+function reviewedSourceCards(items) {
+  const e=scoutEscape;
+  const effects={recommend:'Shortlist candidate; no rating bonus',avoid:'Do not buy',monitor:'Context only',ruled_out:'Reported ruled out',doubt:'Reported doubt / minutes risk',available:'Reported available; FPL flags still apply'};
+  return (items||[]).map(i=>{
+    let link=''; try {const u=new URL(i.url); if(u.protocol==='https:') link=`<a href="${e(u.href)}" target="_blank" rel="noopener noreferrer">${e(i.source_name || 'Official source')}</a>`;}catch(_){}
+    return `<article class="scout-card"><strong>${e(i.player_name)} · ${e(effects[i.action]||i.action)}</strong><p class="scout-note">GW${e(i.gw_from)}${i.gw_to!==i.gw_from?'–'+e(i.gw_to):''}</p><p>${e(i.summary)}</p>${i.conditions?`<p><strong>Conditions:</strong> ${e(i.conditions)}</p>`:''}<p class="scout-note">${link} · ${e(i.title)}${i.locator?` · ${e(i.locator)}`:''}<br/>Published ${e(i.published_at)} · reviewed ${e(i.reviewed_at)} · expires ${e(i.expires_at)}</p></article>`;
+  }).join('');
+}
+
 function renderScoutIQ() {
   if (!scoutData) return;
   const d=scoutData, e=scoutEscape, step=d.steps?.[scoutGwIndex];
@@ -1040,6 +1067,8 @@ function renderScoutIQ() {
   };
   document.getElementById('scoutContent').innerHTML=`
     <p class="scout-note">${e(d.notice)}</p>
+    ${(d.review_warnings||[]).map(w=>`<p role="status">${e(w)}</p>`).join('')}
+    <details class="scout-information"><summary><span class="information-icon" aria-hidden="true">i</span><strong>Reviewed podcast &amp; team news · GW${step.gw} (${(step.reviewed_inputs||[]).length})</strong></summary><p class="scout-note">Reviewed interpretations, not automatic news coverage. Newer team news takes precedence; older reports are retained here for context. H2H expected points still use FPL’s published estimates.</p><div class="scout-grid">${reviewedSourceCards(step.reviewed_inputs)}</div>${(step.reviewed_inputs||[]).length?'':'<p>No active reviewed inputs for this gameweek. Recommendations use the numerical model.</p>'}</details>
     <div class="scout-schedule">${d.steps.map((s,i)=>`<button type="button" aria-pressed="${i===scoutGwIndex}" onclick="selectScoutGw(${i})"><strong>GW${s.gw}</strong><br/>${stepSummary(s)}<br/><span class="scout-note">${s.fts_before} FT${s.fts_next===null?' · season ends':` → ${s.fts_next} next GW`}</span></button>`).join('')}</div>
     <div class="scout-grid"><div class="scout-card"><h3>GW${step.gw} · ${e(step.action)}</h3>${transfer}
       <p class="scout-note">${step.fts_before} FT before · ${step.transfers_used} used · ${step.fts_after} remaining · ${step.fts_next===null?'Season ends.':`${step.fts_next} available next GW.`}<br/>Provisional bank: £${Number(step.bank_before).toFixed(1)}m → £${Number(step.bank_after).toFixed(1)}m.</p></div>

@@ -1,9 +1,9 @@
-﻿from collections import OrderedDict
+from collections import OrderedDict
 import asyncio
 import math
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -333,3 +333,98 @@ async def get_scout_plan(entry_id: int):
         raise HTTPException(status_code=409, detail=str(exc))
     except Exception:
         raise HTTPException(status_code=502, detail="Scout IQ could not fetch all required FPL data. Please retry.")
+
+
+@app.get("/api/scout/review-data")
+async def get_scout_review_data():
+    """Read-only editor metadata. Export + deployment publishes changes."""
+    import json
+    from engine.scout_inputs import SOURCES, DEFAULT_PATH, load_inputs
+    try:
+        bootstrap = await fpl.get_bootstrap()
+        elements = {p['id']: p for p in bootstrap.get('elements', [])}
+        teams = {t['id']: t.get('short_name','') for t in bootstrap.get('teams', [])}
+        from engine.scout_store import document as read_document, configured
+        import os
+        document = await asyncio.to_thread(read_document)
+        return {'sources': SOURCES, 'document': document,
+                'publishing_configured': configured() and len(os.environ.get('SCOUT_ADMIN_TOKEN',''))>=32,
+                'warnings': load_inputs(elements)['warnings'],
+                'next_gw': next((e['id'] for e in bootstrap.get('events',[]) if e.get('is_next')), None),
+                'players': [{'id':p['id'], 'code':str(p.get('code') or f"{p.get('first_name','')}|{p.get('second_name','')}|{p.get('web_name','')}"),
+                             'name':p.get('web_name',''), 'team':teams.get(p.get('team'),'')} for p in elements.values()]}
+    except Exception:
+        raise HTTPException(status_code=502, detail="Review workspace could not load the current player roster.")
+
+
+@app.get("/api/scout/import-drafts")
+async def get_scout_import_drafts():
+    """Read-only fetch of allowlisted sources; never approves or publishes inputs."""
+    from engine.scout_import import cached_import
+    try:
+        bootstrap = await fpl.get_bootstrap()
+        return await cached_import(bootstrap)
+    except Exception:
+        raise HTTPException(status_code=502, detail="Official-source import unavailable. Your saved drafts and approvals are unchanged.")
+
+
+@app.get("/api/scout/news")
+async def get_scout_news():
+    from engine.scout_store import published_inputs
+    from datetime import datetime, timezone
+    try:
+        bootstrap = await fpl.get_bootstrap()
+        data = await asyncio.to_thread(published_inputs, {p['id']:p for p in bootstrap.get('elements',[])})
+        if data['warnings'] and not data['items']:
+            raise HTTPException(status_code=503, detail="Reviewed news is temporarily unavailable.")
+        return {"items": sorted(data['items'],key=lambda i:i['reviewed_at'],reverse=True),
+                "updated_at":datetime.now(timezone.utc).isoformat(), "warnings":data['warnings']}
+    except HTTPException:raise
+    except Exception:raise HTTPException(status_code=503, detail="Reviewed news is temporarily unavailable.")
+
+
+def _require_scout_publisher(request):
+    import os, secrets
+    expected=os.environ.get('SCOUT_ADMIN_TOKEN','')
+    if len(expected)<32:
+        raise HTTPException(status_code=503, detail="Publishing is not configured. Set a strong SCOUT_ADMIN_TOKEN and durable database storage.")
+    provided=request.headers.get('authorization','')
+    if not secrets.compare_digest(provided.encode('utf-8'), ('Bearer '+expected).encode('utf-8')):
+        raise HTTPException(status_code=401, detail="Publisher key is missing or incorrect.")
+
+
+@app.post("/api/scout/publish")
+async def publish_scout_input(request: Request):
+    _require_scout_publisher(request)
+    from engine.scout_store import save, document, Conflict, StoreUnavailable, configured
+    from engine.scout_inputs import validate_item, timestamp
+    from datetime import datetime, timezone
+    if not configured():raise HTTPException(status_code=503, detail="Configure durable database storage before publishing.")
+    try:
+        body=bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body)>20000:raise HTTPException(status_code=413,detail="Input is too large.")
+        import json
+        data=json.loads(body)
+        raw=data['item'];expected=data['expected_revision']
+        if not isinstance(raw,dict) or raw.get('status') not in ('approved','withdrawn'):
+            raise ValueError('Only reviewed approval or withdrawal can be published.')
+        now=datetime.now(timezone.utc)
+        if raw['status']=='approved':
+            bootstrap=await fpl.get_bootstrap()
+            raw={**raw,'reviewed_at':now.isoformat()}
+            item=validate_item(raw,{p['id']:p for p in bootstrap.get('elements',[])},now)
+            if timestamp(item['expires_at'])<=now:raise ValueError('Expired inputs cannot be approved.')
+        else:
+            doc=await asyncio.to_thread(document)
+            old=next((i for i in doc['items'] if i['id']==raw.get('id')),None)
+            if old is None:raise ValueError('This input has not been published.')
+            item={**old,'status':'withdrawn','reviewed_at':now.isoformat()};item.pop('revision',None)
+        result=await asyncio.to_thread(save,item,expected)
+        return {"item":result,"message":"Published" if item['status']=='approved' else "Withdrawn"}
+    except HTTPException:raise
+    except Conflict as e:raise HTTPException(status_code=409,detail=str(e))
+    except StoreUnavailable as e:raise HTTPException(status_code=503,detail=str(e))
+    except (ValueError,KeyError,TypeError):raise HTTPException(status_code=400,detail="Check the source, player, dates, approval checkbox and revision before publishing.")
+    except Exception:raise HTTPException(status_code=503,detail="Publishing could not be confirmed. Reload published inputs before retrying.")
