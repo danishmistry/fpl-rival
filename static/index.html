@@ -431,7 +431,9 @@
 
 .scout-transfer + .scout-transfer { border-top:1px solid var(--border); margin-top:14px; padding-top:14px; }
 .scout-title { position:relative; display:flex; align-items:center; gap:8px; }
-.scout-help { position:absolute; top:calc(100% + 12px); left:0; width:min(430px,calc(100vw - 90px)); z-index:5; padding:16px; background:#182135; border:1px solid var(--accent); border-radius:10px; font-size:.8rem; line-height:1.6; box-shadow:0 8px 24px rgba(0,0,0,.35); white-space:pre-line; }
+.scout-help { margin:0 0 18px; padding:16px 18px; background:#182135; border:1px solid var(--border); border-radius:10px; font-size:.82rem; line-height:1.65; }
+.scout-help strong { display:block; font-weight:700; margin-bottom:10px; }
+#scoutHelpText { white-space:pre-line; }
 .scout-help[hidden], #scoutRefreshButton[hidden] { display:none; }
 .scout-pitch { max-width:700px; margin:16px auto; }
 .scout-schedule { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin:16px 0; }
@@ -446,6 +448,19 @@
 .h2h-points small { color:var(--muted); font-size:.65rem; }
 .player-estimate { margin-top:3px; color:#fff; font-size:.65rem; background:rgba(15,23,42,.65); border-radius:3px; padding:1px 4px; }
 .h2h-estimate-note { color:var(--muted); font-size:.78rem; line-height:1.5; margin-bottom:14px; }
+
+.pitch-card-header { align-items:flex-start; flex-wrap:wrap; gap:10px 14px; }
+.pitch-heading { flex:1 1 190px; min-width:0; }
+.pitch-titleline { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px 10px; }
+.pitch-teamname { overflow-wrap:anywhere; }
+.pitch-formation { white-space:nowrap; font-size:.75rem; color:var(--muted); }
+.pitch-subtitle { display:block; margin-top:5px; font-size:.73rem; line-height:1.45; font-weight:400; color:var(--muted); }
+.pitch-comparison { flex:0 0 auto; white-space:nowrap; color:var(--muted); font-size:.72rem; line-height:1.6; font-weight:400; }
+.scout-information summary { list-style:none; display:inline-flex; align-items:center; gap:7px; color:var(--accent); font-size:.8rem; cursor:pointer; padding:4px 0; }
+.scout-information summary::-webkit-details-marker { display:none; }
+.scout-information summary:focus-visible { outline:2px solid var(--accent); outline-offset:4px; border-radius:3px; }
+.information-icon { display:inline-flex; align-items:center; justify-content:center; width:17px; height:17px; border:1px solid currentColor; border-radius:50%; font-size:.7rem; font-weight:700; font-style:normal; line-height:1; }
+.scout-information[open] summary { margin-bottom:4px; }
 </style>
 </head>
 <body>
@@ -576,10 +591,13 @@
   <div class="scout-heading"><div class="scout-title">
     <h2 id="scoutHeading">Scout IQ Pro <span class="scout-preview">Preview</span></h2>
     <button id="scoutHelpButton" class="th-help-btn" type="button" aria-label="How this recommendation works" aria-expanded="false" aria-controls="scoutHelp" onclick="toggleScoutHelp()" onkeydown="if(event.key==='Escape') toggleScoutHelp(false)">?</button>
-    <div id="scoutHelp" class="scout-help" role="note" hidden>Enable Scout IQ Pro to see the methodology.</div>
   </div>
     <!-- Hidden for now; Refresh League also rebuilds an enabled Scout plan. -->
     <button id="scoutRefreshButton" type="button" onclick="loadScoutIQ()" hidden>Refresh plan</button></div>
+  <div id="scoutHelp" class="scout-help" role="region" aria-labelledby="scoutHelpTitle" hidden>
+    <strong id="scoutHelpTitle">How this recommendation works</strong>
+    <div id="scoutHelpText">Enable Scout IQ Pro to see the methodology.</div>
+  </div>
   <p class="scout-note">Your next five gameweeks, refreshed as results, minutes and fixtures change.</p>
   <div id="scoutStatus" role="status" aria-live="polite" class="scout-note"></div>
   <div id="scoutContent"></div>
@@ -749,8 +767,12 @@ function renderH2H() {
       pitch=`<div class="manager-sub">${e(message)}</div>`;
     }
     return `<div class="pitch-card">
-      <div class="pitch-card-header"><span>${e(label)}${lineup?.formation?` · ${e(lineup.formation)}`:''}</span>
-      <span class="manager-sub">${comparison}</span></div>
+      <div class="pitch-card-header">
+        <div class="pitch-heading"><div class="pitch-titleline"><span class="pitch-teamname">${e(isOwn?`${me.name} (You)`:team.name)}</span>
+          ${lineup?.formation?`<span class="pitch-formation">${e(lineup.formation)}</span>`:''}</div>
+          <span class="pitch-subtitle">${e(isOwn && useScout?'Scout IQ scenario — transfers assumed':isOwn && isPred?`GW${me.actual_gw} published team`:isPred?'Predicted team':`GW${gw} actual team`)}</span></div>
+        <span class="pitch-comparison">${comparison}</span>
+      </div>
       <div class="pitch-meta"><div class="behavior-tags">${tags}</div>${badge}</div>
       <div class="pitch">${pitch}</div>${bench}</div>`;
   }
@@ -990,7 +1012,7 @@ function renderScoutPitch(lineup, step) {
     </div>`;
   };
   return `<div class="pitch-card scout-pitch">
-    <div class="pitch-card-header"><span>${e(viewer?.name || 'Your team')} · GW${lineup.gw} planned · ${e(lineup.formation)}</span></div>
+    <div class="pitch-card-header"><div class="pitch-heading"><div class="pitch-titleline"><span class="pitch-teamname">${e(viewer?.name || 'Your team')}</span><span class="pitch-formation">${e(lineup.formation)}</span></div><span class="pitch-subtitle">GW${lineup.gw} planned team</span></div></div>
     <div class="behavior-tags"><span class="behavior-tag">${e(step.action)}</span><span class="behavior-tag">${step.fts_before} FT available</span></div>
     <div class="pitch">${[1,2,3,4].map(pos=>`<div class="pitch-row">${lineup.starting_xi.filter(p=>p.position===pos).map(node).join('')}</div>`).join('')}</div>
     <div class="bench-strip">${lineup.bench.map(node).join('')}</div>
@@ -1005,7 +1027,7 @@ function renderScoutIQ() {
   }
   const lineup=step.lineup;
   const moves=step.moves || (step.move ? [step.move] : []);
-  document.getElementById('scoutHelp').textContent=`How this recommendation works\n\n${d.method}\n\n${d.scope}\n${d.candidate_count} non-owned players researched.${d.failed_histories?' Some candidate histories were unavailable.':''}`;
+  document.getElementById('scoutHelpText').textContent=`${d.method}\n\n${d.scope}\n${d.candidate_count} non-owned players researched.${d.failed_histories?' Some candidate histories were unavailable.':''}`;
   const fixtureText=w=>w.fixtures.length ? w.fixtures.map(f=>`${e(f.opponent)} (${f.home?'H':'A'})`).join(' + ') : 'Blank / unscheduled';
   const transfer=moves.length ? moves.map((move,i)=>`<div class="scout-transfer">
     <strong>${i+1}. ${e(move.out)} → ${e(move.in)}</strong><p>${e(move.reason)}</p>
@@ -1031,7 +1053,7 @@ function renderScoutIQ() {
     <p>${e(p.ppg)} points/GW · ${Math.round(p.consistency*100)}% with 4+ points · ${p.samples} completed GWs</p>
     <p class="scout-note">${e(p.role)} ${e(p.confidence)}</p>
     <p class="scout-note">${p.weeks.map(w=>`GW${w.gw}: ${fixtureText(w)}`).join('<br/>')}</p>
-    <details><summary>Underlying context</summary><p class="scout-note">${e(p.underlying)}</p></details></article>`).join('')}</div>
+    <details class="scout-information"><summary><span class="information-icon" aria-hidden="true">i</span><span>Information</span></summary><p class="scout-note">${e(p.underlying)}</p></details></article>`).join('')}</div>
     `;
 }
 
