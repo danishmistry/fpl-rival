@@ -325,7 +325,15 @@ async def get_scout_plan(entry_id: int):
         if picks.get("active_chip") == "freehit":
             raise HTTPException(status_code=409, detail="Your latest published squad is a temporary Free Hit team. Scout IQ needs your permanent squad; retry once it is published.")
         fts = calc_free_transfers(history.get("chips", []), transfers, target_gw=start)
-        result = await generate_scout(bootstrap, picks, fts, start)
+        captain_history, _ = await build_captain_history(entry_id, current, current, window=5)
+        # Include the latest published choice without fetching that week again.
+        latest = next((p.get("element") for p in picks.get("picks", []) if p.get("is_captain")), None)
+        if latest is not None:
+            latest = int(latest)
+            captain_history[latest] = captain_history.get(latest, 0) + 1
+            captain_history["_samples"] = captain_history.get("_samples", 0) + 1
+        result = await generate_scout(bootstrap, picks, fts, start,
+                                      captain_history=captain_history, last_captain_id=latest)
         return {"entry_id": entry_id, "source_gw": current, **result}
     except HTTPException:
         raise

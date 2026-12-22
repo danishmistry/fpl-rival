@@ -4,6 +4,7 @@ from engine.scout_store import published_inputs as load_inputs
 import asyncio
 import json
 import time
+import math
 from collections import Counter, OrderedDict
 from urllib.request import Request, urlopen
 
@@ -137,7 +138,39 @@ def choose_lineup(players, gw):
             'score':round(best[0],2)}
 
 
-def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw, reviewed_items=None, now=None):
+def apply_upcoming_captaincy(lineup, squad, elements, history=None, last_captain_id=None):
+    """Use official next-week estimates; loyalty is a bounded preference, not points."""
+    history = history or {}
+    samples = max(1, number(history.get('_samples')))
+    starters = {p['id'] for p in lineup['starting_xi']}
+    ranked = []
+    for player in squad:
+        if player['id'] not in starters or player['position'] == 1 or not player['available']:
+            continue
+        week = next((w for w in player['weeks'] if w['gw'] == lineup['gw']), {})
+        if week.get('review_caution') or week.get('review_ruled_out'):
+            continue
+        raw = elements.get(player['id'], {}).get('ep_next')
+        try:
+            estimate = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(estimate):
+            continue
+        share = min(1, max(0, number(history.get(player['id'])) / samples))
+        bonus = .4 * share + (.1 if player['id'] == last_captain_id else 0)
+        ranked.append((estimate + bonus, estimate, -player['id'], player['id']))
+    if ranked:
+        ranked.sort(reverse=True)
+        lineup['captain_id'] = ranked[0][3]
+        lineup['vice_captain_id'] = ranked[1][3] if len(ranked) > 1 else None
+        lineup['captaincy_basis'] = 'Next-gameweek predicted points, with up to 0.5 preference points for recent captain choices. This preference does not increase predicted points.'
+    else:
+        lineup['captaincy_basis'] = 'Predicted points unavailable for eligible starters; captain choices use the general Scout rating as a fallback.'
+    return lineup
+
+
+def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw, reviewed_items=None, now=None, captain_history=None, last_captain_id=None):
     reviewed_items=reviewed_items or []
     weeks=list(range(start_gw,min(38,start_gw+4)+1))
     if not weeks:
@@ -222,6 +255,10 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw, review
         move=moves[0] if moves else None  # Compatibility for older API consumers.
         action=(f'Consider {len(moves)} transfers' if len(moves)>1 else 'Consider transfer') if moves else ('Hold — no free transfers' if ft_before==0 else ('Hold — at FT cap' if ft_before==5 else 'Roll transfer'))
         lineup=choose_lineup(squad,gw)
+        if gw == start_gw and any(e.get('is_next') and e['id'] == gw for e in bootstrap.get('events', [])):
+            apply_upcoming_captaincy(lineup, squad, elements, captain_history, last_captain_id)
+        else:
+            lineup['captaincy_basis'] = 'Later-gameweek captain choices use the Scout rating; official next-gameweek estimates are not reused for later weeks.' 
         for node in lineup['starting_xi']+lineup['bench']:
             node['is_new']=node['id'] in {m['in_id'] for m in moves}
             node['is_planned']=node['id'] in purchased
@@ -247,7 +284,7 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw, review
 
 
 
-async def generate_scout(bootstrap,picks_data,fts,start_gw,fetch=public_data):
+async def generate_scout(bootstrap,picks_data,fts,start_gw,fetch=public_data, *, captain_history=None, last_captain_id=None):
     owned={p['element'] for p in picks_data.get('picks',[])}
     ids=shortlist(bootstrap.get('elements',[]),owned)
     reviewed=await asyncio.to_thread(load_inputs,{p['id']:p for p in bootstrap.get('elements',[])})
@@ -256,7 +293,7 @@ async def generate_scout(bootstrap,picks_data,fts,start_gw,fetch=public_data):
     fixtures=await fetch('fixtures/')
     results=await asyncio.gather(*(fetch(f'element-summary/{pid}/') for pid in sorted(ids)),return_exceptions=True)
     summaries={pid:data for pid,data in zip(sorted(ids),results) if isinstance(data,dict)}
-    result=build_plan(bootstrap,fixtures,summaries,picks_data,fts,start_gw,list(active.values()))
+    result=build_plan(bootstrap,fixtures,summaries,picks_data,fts,start_gw,list(active.values()), captain_history=captain_history, last_captain_id=last_captain_id)
     result['review_warnings']=reviewed['warnings']
     result['method'] += " Reviewed podcast tips add players for us to consider, without boosting their rating. Advice to avoid a player, conditional tips and fitness doubts stop us recommending a purchase for the relevant week. Players confirmed out get a zero rating for that week. We use newer team news when reports disagree, but good news does not remove an official injury warning. Old updates expire. News does not change the official points estimates in head-to-head comparisons."
     result['failed_histories']=sum(isinstance(r,Exception) for r in results)
