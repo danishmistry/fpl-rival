@@ -160,6 +160,7 @@
    padding: 1px 4px; border-radius: 4px; font-weight: 800;
  }
 #h2hPanel {
+  margin-top: 24px;
   padding: 20px;
 }
 
@@ -427,6 +428,15 @@
 .scout-player { padding:5px 9px; background:rgba(56,189,248,.1); border-radius:7px; font-size:.8rem; }
 .scout-panel details { margin:10px 0; line-height:1.6; }
 .scout-panel summary { cursor:pointer; }
+
+.scout-transfer + .scout-transfer { border-top:1px solid var(--border); margin-top:14px; padding-top:14px; }
+.scout-title { position:relative; display:flex; align-items:center; gap:8px; }
+.scout-help { position:absolute; top:calc(100% + 12px); left:0; width:min(430px,calc(100vw - 90px)); z-index:5; padding:16px; background:#182135; border:1px solid var(--accent); border-radius:10px; font-size:.8rem; line-height:1.6; box-shadow:0 8px 24px rgba(0,0,0,.35); white-space:pre-line; }
+.scout-help[hidden], #scoutRefreshButton[hidden] { display:none; }
+.scout-pitch { max-width:700px; margin:16px auto; }
+.scout-schedule { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin:16px 0; }
+.scout-schedule button { margin:0; text-align:left; color:var(--text); background:var(--bg); border:1px solid var(--border); font-weight:400; line-height:1.6; }
+.scout-schedule button[aria-pressed="true"] { border-color:var(--accent); }
 </style>
 </head>
 <body>
@@ -554,8 +564,13 @@
     </table>
   </div>
 <section id="scoutPanel" class="scout-panel" hidden aria-labelledby="scoutHeading">
-  <div class="scout-heading"><h2 id="scoutHeading">Scout IQ Pro <span class="scout-preview">Preview</span></h2>
-    <button type="button" onclick="loadScoutIQ()">Refresh plan</button></div>
+  <div class="scout-heading"><div class="scout-title">
+    <h2 id="scoutHeading">Scout IQ Pro <span class="scout-preview">Preview</span></h2>
+    <button id="scoutHelpButton" class="th-help-btn" type="button" aria-label="How this recommendation works" aria-expanded="false" aria-controls="scoutHelp" onclick="toggleScoutHelp()" onkeydown="if(event.key==='Escape') toggleScoutHelp(false)">?</button>
+    <div id="scoutHelp" class="scout-help" role="note" hidden>Enable Scout IQ Pro to see the methodology.</div>
+  </div>
+    <!-- Hidden for now; Refresh League also rebuilds an enabled Scout plan. -->
+    <button id="scoutRefreshButton" type="button" onclick="loadScoutIQ()" hidden>Refresh plan</button></div>
   <p class="scout-note">Your next five gameweeks, refreshed as results, minutes and fixtures change.</p>
   <div id="scoutStatus" role="status" aria-live="polite" class="scout-note"></div>
   <div id="scoutContent"></div>
@@ -941,33 +956,70 @@ async function loadScoutIQ() {
     status.textContent=`Scout IQ unavailable: ${error.message}`;
   }
 }
+function toggleScoutHelp(force) {
+  const help=document.getElementById('scoutHelp');
+  const open=typeof force==='boolean' ? force : help.hidden;
+  help.hidden=!open;
+  document.getElementById('scoutHelpButton').setAttribute('aria-expanded',String(open));
+}
 function selectScoutGw(index) { scoutGwIndex=index; renderScoutIQ(); }
+function renderScoutPitch(lineup, step) {
+  const e=scoutEscape;
+  const viewer=lastData?.viewer_team || (lastData?.teams || []).find(t=>String(t.id)===String(activeTeamId));
+  const node=p=>{
+    const cap=p.id===lineup.captain_id?'C':p.id===lineup.vice_captain_id?'VC':'';
+    const pos={1:'GK',2:'DEF',3:'MID',4:'FWD'}[p.position];
+    return `<div class="player-node ${p.is_new?'is-new':''}">
+      ${p.is_new?'<span class="badge-new">NEW</span>':''}
+      ${cap?`<span class="badge-cap">${cap}</span>`:''}
+      <div class="player-shirt ${p.position===1?'gk':''}">${pos}</div>
+      <div class="player-name" title="${e(p.name)}${!p.available?' — check availability':''}">${e(p.name)}</div>
+    </div>`;
+  };
+  return `<div class="pitch-card scout-pitch">
+    <div class="pitch-card-header"><span>${e(viewer?.name || 'Your team')} · GW${lineup.gw} planned · ${e(lineup.formation)}</span></div>
+    <div class="behavior-tags"><span class="behavior-tag">${e(step.action)}</span><span class="behavior-tag">${step.fts_before} FT available</span></div>
+    <div class="pitch">${[1,2,3,4].map(pos=>`<div class="pitch-row">${lineup.starting_xi.filter(p=>p.position===pos).map(node).join('')}</div>`).join('')}</div>
+    <div class="bench-strip">${lineup.bench.map(node).join('')}</div>
+  </div>`;
+}
 function renderScoutIQ() {
   if (!scoutData) return;
-  const d=scoutData, e=scoutEscape, lineup=d.lineups[scoutGwIndex];
-  const move=d.move;
-  const node=p=>`<span class="scout-player">${e(p.name)}${p.id===lineup.captain_id?' · C':p.id===lineup.vice_captain_id?' · VC':''}${!p.available?' · check flag':''}</span>`;
+  const d=scoutData, e=scoutEscape, step=d.steps?.[scoutGwIndex];
+  if (!step) {
+    document.getElementById('scoutContent').textContent='Please update engine/scout.py and refresh the page to load the weekly plan.';
+    return;
+  }
+  const lineup=step.lineup;
+  const moves=step.moves || (step.move ? [step.move] : []);
+  document.getElementById('scoutHelp').textContent=`How this recommendation works\n\n${d.method}\n\n${d.scope}\n${d.candidate_count} non-owned players researched.${d.failed_histories?' Some candidate histories were unavailable.':''}`;
   const fixtureText=w=>w.fixtures.length ? w.fixtures.map(f=>`${e(f.opponent)} (${f.home?'H':'A'})`).join(' + ') : 'Blank / unscheduled';
-  const transfer=move ? `<strong>${e(move.out)} → ${e(move.in)}</strong><p>${e(move.reason)}</p>
-    <p class="scout-note">£${Number(move.price).toFixed(1)}m · +${e(move.rating_gain)} five-week XI rating (not points).</p>
-    <p class="scout-note">${e(move.affordability)} Market-value bank after move: £${Number(move.market_bank_after).toFixed(1)}m.</p>`
-    : '<p>No sufficiently strong, provisionally affordable free-transfer improvement was selected from the researched shortlist. Review availability flags below.</p>';
+  const transfer=moves.length ? moves.map((move,i)=>`<div class="scout-transfer">
+    <strong>${i+1}. ${e(move.out)} → ${e(move.in)}</strong><p>${e(move.reason)}</p>
+    <p class="scout-note">£${Number(move.price).toFixed(1)}m · +${e(move.rating_gain)} incremental remaining-horizon XI rating (not points).</p>
+    <p class="scout-note">${e(move.affordability)} Market-value bank after this move: £${Number(move.market_bank_after).toFixed(1)}m.</p></div>`).join('')
+    : `<p>${e(step.roll_reason)}</p>`;
+  const stepSummary=s=>{
+    const planned=s.moves || (s.move?[s.move]:[]);
+    return planned.length ? planned.map(m=>`${e(m.out)} → ${e(m.in)}`).join('<br/>') : e(s.action);
+  };
   document.getElementById('scoutContent').innerHTML=`
     <p class="scout-note">${e(d.notice)}</p>
-    <div class="scout-grid"><div class="scout-card"><h3>${e(d.action)}</h3>${transfer}</div>
-    <div class="scout-card"><h3>Alternatives to review</h3>${d.alternatives.length?d.alternatives.map(a=>`<p><strong>${e(a.out)} → ${e(a.in)}</strong><br/>${e(a.reason)}<br/><span class="scout-note">${e(a.affordability)}</span></p>`).join(''):'No other qualifying options in the researched shortlist.'}</div></div>
+    <div class="scout-schedule">${d.steps.map((s,i)=>`<button type="button" aria-pressed="${i===scoutGwIndex}" onclick="selectScoutGw(${i})"><strong>GW${s.gw}</strong><br/>${stepSummary(s)}<br/><span class="scout-note">${s.fts_before} FT${s.fts_next===null?' · season ends':` → ${s.fts_next} next GW`}</span></button>`).join('')}</div>
+    <div class="scout-grid"><div class="scout-card"><h3>GW${step.gw} · ${e(step.action)}</h3>${transfer}
+      <p class="scout-note">${step.fts_before} FT before · ${step.transfers_used} used · ${step.fts_after} remaining · ${step.fts_next===null?'Season ends.':`${step.fts_next} available next GW.`}<br/>Provisional bank: £${Number(step.bank_before).toFixed(1)}m → £${Number(step.bank_after).toFixed(1)}m.</p></div>
+    <div class="scout-card"><h3>${moves.length?'Alternatives to the final move':'Alternatives to review'}</h3>${step.alternatives.length?step.alternatives.map(a=>`<p><strong>${e(a.out)} → ${e(a.in)}</strong><br/>${e(a.reason)}<br/><span class="scout-note">${e(a.affordability)}</span></p>`).join(''):'No other qualifying options in the researched shortlist.'}</div></div>
     <h3>Five-gameweek lineup plan</h3><p class="scout-note">${e(d.lineup_basis)} Future weeks assume current availability continues. Recheck each deadline.</p>
     <div class="scout-tabs" role="tablist" aria-label="Gameweek">${d.lineups.map((l,i)=>`<button type="button" role="tab" aria-selected="${i===scoutGwIndex}" onclick="selectScoutGw(${i})">GW${l.gw}</button>`).join('')}</div>
-    <div class="scout-card"><h3>GW${lineup.gw} · ${e(lineup.formation)}</h3>
-    ${[1,2,3,4].map(pos=>`<div class="scout-players">${lineup.starting_xi.filter(p=>p.position===pos).map(node).join('')}</div>`).join('')}
-    <p class="scout-note">Bench: reserve goalkeeper, then substitute priority</p><div class="scout-players">${lineup.bench.map(node).join('')}</div></div>
+    ${renderScoutPitch(lineup,step)}
+    <p class="scout-note">Bench: reserve goalkeeper, then substitute priority. Check availability flags before each deadline.</p>
     <h3 style="margin-top:20px">Your squad: hold, sell or monitor</h3>
-    <div class="scout-grid">${d.players.map(p=>`<article class="scout-card"><h3>${e(p.name)} · ${e(p.decision)}</h3>
+    <div class="scout-grid">${step.players.map(p=>`<article class="scout-card"><h3>${e(p.name)} · ${e(p.decision)}</h3>
     <p>${e(p.ppg)} points/GW · ${Math.round(p.consistency*100)}% with 4+ points · ${p.samples} completed GWs</p>
     <p class="scout-note">${e(p.role)} ${e(p.confidence)}</p>
     <p class="scout-note">${p.weeks.map(w=>`GW${w.gw}: ${fixtureText(w)}`).join('<br/>')}</p>
     <details><summary>Underlying context</summary><p class="scout-note">${e(p.underlying)}</p></details></article>`).join('')}</div>
-    <details><summary>How this recommendation works</summary><p class="scout-note">${e(d.method)}</p><p class="scout-note">${e(d.scope)} ${d.candidate_count} non-owned players researched.${d.failed_histories?' Some candidate histories were unavailable.':''}</p></details>`;
+    `;
 }
 
     function renderTable() {
