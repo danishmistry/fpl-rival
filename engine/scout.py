@@ -158,46 +158,87 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw):
     if Counter(p['position'] for p in squad)!=Counter({1:2,2:5,3:5,4:3}):
         raise ValueError('Published squad has unexpected positional counts.')
     bank=number((picks_data.get('entry_history') or {}).get('bank'))
-    club_counts=Counter(p['team'] for p in squad)
-    baseline=[choose_lineup(squad,gw) for gw in weeks]
-    baseline_score=sum(l['score'] for l in baseline)
-    candidates=[]
-    for outgoing in squad:
-        for incoming in evidence.values():
-            if incoming['id'] in owned or incoming['position']!=outgoing['position'] or not incoming['available'] or incoming['samples']<3 or incoming['minutes']<60:
-                continue
-            if club_counts[incoming['team']] - (incoming['team']==outgoing['team']) >=3:
-                continue
-            # Public picks don't expose exact selling prices. This is provisional,
-            # and explicitly labelled; no invented purchase history or £1.5m cushion.
-            cost=number(elements[incoming['id']].get('now_cost'))-number(elements[outgoing['id']].get('now_cost'))
-            if cost>bank:
-                continue
-            trial=[incoming if p['id']==outgoing['id'] else p for p in squad]
-            projected=[choose_lineup(trial,gw) for gw in weeks]
-            gain=round(sum(l['score'] for l in projected)-baseline_score,2)
-            if gain < max(1.0,baseline_score*.02):
-                continue
-            candidates.append({'out':outgoing['name'],'out_id':outgoing['id'], 'in':incoming['name'],'in_id':incoming['id'],
-                               'rating_gain':gain,'price':incoming['price'], 'market_bank_after':round((bank-cost)/10,1),
-                               'reason':f"{incoming['ppg']:.1f} recent points/GW; {incoming['minutes']} minutes/fixture; {incoming['consistency']:.0%} of sampled GWs with 4+ points.",
-                               'affordability':'Provisional: confirm your selling price and bank in FPL.'})
-    candidates.sort(key=lambda c:c['rating_gain'],reverse=True)
-    move=candidates[0] if candidates and fts>0 else None
-    planned=[evidence[move['in_id']] if move and p['id']==move['out_id'] else p for p in squad]
-    lineups=[choose_lineup(planned,gw) for gw in weeks]
-    action='Consider transfer' if move else ('Roll / hold' if fts>0 else 'Hold — no free transfers')
-    decisions=[]
-    for p in squad:
-        decision='Consider selling' if move and p['id']==move['out_id'] else ('Monitor' if not p['available'] or p['minutes']<60 or p['samples']<3 else 'Hold')
-        decisions.append({**p,'decision':decision})
-    return {'start_gw':start_gw,'end_gw':weeks[-1],'fts':fts,'bank':bank/10,
-            'action':action,'move':move,'alternatives':candidates[1:3] if move else candidates[:3],
-            'lineups':lineups,'players':decisions,'candidate_count':len(evidence)-len(owned),
-            'lineup_basis':'Assumes the suggested transfer is made, subject to your budget check.' if move else 'Uses your last published squad.',
-            'notice':'Preview: ratings are not predicted FPL points. No points hits recommended. Based on the last published squad; private transfers and exact sale prices are unavailable. Review flags before the deadline.',
-            'method':'Last six completed gameweeks: delivered points and 4+ point consistency lead; minutes, starts/60-minute proxy and listed penalty order support them. Fixture difficulty adjusts each fixture by at most 10%; blanks and doubles are counted. Underlying xGI is context only. No eye-test or central-role claims. A single transfer must improve the five-week starting-XI rating by at least 2% (minimum 1 rating unit).',
-            'scope':'Bounded shortlist: up to 12 candidates per position plus your squad. Refresh each gameweek; later lineups assume unchanged availability and no further transfers.'}
+    initial_bank=bank
+    free_transfers=max(0,min(5,int(fts)))
+    steps=[]
+    purchased=set()
+    sold=set()
+    for index,gw in enumerate(weeks):
+        remaining=weeks[index:]
+        bank_before=bank
+        ft_before=free_transfers
+        moves=[]
+        alternatives=[]
+        # Re-score after every accepted move: budget, club limits, ownership and
+        # the starting-XI baseline must all reflect earlier moves this week.
+        while free_transfers>0:
+            owned_now={p['id'] for p in squad}
+            club_counts=Counter(p['team'] for p in squad)
+            baseline=[choose_lineup(squad,w) for w in remaining]
+            baseline_score=sum(l['score'] for l in baseline)
+            candidates=[]
+            for outgoing in squad:
+                # Avoid churn: keep planned purchases throughout this short horizon.
+                if outgoing['id'] in purchased:
+                    continue
+                for incoming in evidence.values():
+                    if incoming['id'] in owned_now or incoming['id'] in sold or incoming['position']!=outgoing['position'] or not incoming['available'] or incoming['samples']<3 or incoming['minutes']<60:
+                        continue
+                    if club_counts[incoming['team']] - (incoming['team']==outgoing['team']) >=3:
+                        continue
+                    cost=number(elements[incoming['id']].get('now_cost'))-number(elements[outgoing['id']].get('now_cost'))
+                    if cost>bank:
+                        continue
+                    trial=[incoming if p['id']==outgoing['id'] else p for p in squad]
+                    projected=[choose_lineup(trial,w) for w in remaining]
+                    gain=round(sum(l['score'] for l in projected)-baseline_score,2)
+                    immediate_gain=round(projected[0]['score']-baseline[0]['score'],2)
+                    # Wait if the move does not improve this week's XI. Re-evaluate
+                    # next week rather than buying early for later fixtures alone.
+                    if gain < max(1.0,baseline_score*.02) or immediate_gain<=0:
+                        continue
+                    candidates.append({'out':outgoing['name'],'out_id':outgoing['id'], 'in':incoming['name'],'in_id':incoming['id'],
+                                       'rating_gain':gain,'week_gain':immediate_gain,'price':incoming['price'],
+                                       'market_bank_after':round((bank-cost)/10,1),'cost_tenths':cost,
+                                       'reason':f"{incoming['ppg']:.1f} recent points/GW; {incoming['minutes']} minutes/fixture; {incoming['consistency']:.0%} of sampled GWs with 4+ points.",
+                                       'affordability':'Provisional: confirm your selling price and bank in FPL.'})
+            candidates.sort(key=lambda c:(c['rating_gain'],c['week_gain']),reverse=True)
+            if not candidates:
+                break
+            move=candidates[0]
+            alternatives=candidates[1:3]
+            moves.append(move)
+            squad=[evidence[move['in_id']] if p['id']==move['out_id'] else p for p in squad]
+            bank-=move['cost_tenths']
+            purchased.add(move['in_id'])
+            sold.add(move['out_id'])
+            free_transfers-=1
+        move=moves[0] if moves else None  # Compatibility for older API consumers.
+        action=(f'Consider {len(moves)} transfers' if len(moves)>1 else 'Consider transfer') if moves else ('Hold — no free transfers' if ft_before==0 else ('Hold — at FT cap' if ft_before==5 else 'Roll transfer'))
+        lineup=choose_lineup(squad,gw)
+        for node in lineup['starting_xi']+lineup['bench']:
+            node['is_new']=node['id'] in {m['in_id'] for m in moves}
+            node['is_planned']=node['id'] in purchased
+        players=[{**p,'decision':('Planned purchase' if p['id'] in purchased else ('Monitor' if not p['available'] or p['minutes']<60 or p['samples']<3 else 'Hold'))} for p in squad]
+        next_fts=min(5,free_transfers+1)
+        steps.append({'gw':gw,'action':action,'move':move,'moves':moves,
+                      'alternatives':alternatives,
+                      'fts_before':ft_before,'transfers_used':len(moves),
+                      'fts_after':free_transfers,'fts_next':next_fts if gw<38 else None,
+                      'bank_before':round(bank_before/10,1),'bank_after':round(bank/10,1),
+                      'roll_reason':None if move else ('No free transfer available; retain the squad without a hit.' if ft_before==0 else 'No qualifying affordable move improves both this week and the remaining horizon. Retain the squad.'),
+                      'lineup':lineup,'players':players})
+        free_transfers=next_fts
+    first=steps[0]
+    return {'start_gw':start_gw,'end_gw':weeks[-1],'fts':fts,'bank':initial_bank/10,
+            'action':first['action'],'move':first['move'],'moves':first['moves'],'alternatives':first['alternatives'],
+            'steps':steps,'lineups':[step['lineup'] for step in steps],
+            'players':first['players'],'candidate_count':len(evidence)-len(owned),
+            'lineup_basis':'Each pitch includes all transfers planned up to that gameweek. NEW marks all players brought in that week.',
+            'notice':'Provisional five-week plan, not predicted FPL points. Up to your available free transfers each week; no hits. Unused transfers can be rolled. Squad, bank and free transfers carry forward. Confirm selling prices and unpublished transfers in FPL.',
+            'method':'Last six completed gameweeks: delivered points and 4+ point consistency lead; minutes, starts/60-minute proxy and listed penalty order support them. Fixture difficulty adjusts each fixture by at most 10%; blanks and doubles are counted. Underlying xGI is context only. Each additional transfer must improve that week’s updated XI and the remaining-horizon XI rating by at least 2% (minimum 1 rating unit). Re-score the squad, bank and club limits after each accepted move; stop when no further move qualifies or free transfers run out. Otherwise roll/hold. One FT is added for the next week, capped at five. This is a sequential heuristic, not a globally optimal transfer search.',
+            'scope':'Bounded shortlist: up to 12 candidates per position plus your squad. Planned purchases are retained and sold players are not re-bought during the horizon. Prices, role, form and availability are held constant; no future chips are assumed. Refresh League each gameweek to rebuild from new evidence.'}
+
 
 
 async def generate_scout(bootstrap,picks_data,fts,start_gw,fetch=public_data):
