@@ -1098,6 +1098,7 @@ function renderScoutIQ() {
     <h3>Five-gameweek lineup plan</h3><p class="scout-note">${e(d.lineup_basis)} Later weeks assume players remain available. Check team news before each deadline.</p>
     <div class="scout-tabs" role="tablist" aria-label="Gameweek">${d.lineups.map((l,i)=>`<button type="button" role="tab" aria-selected="${i===scoutGwIndex}" onclick="selectScoutGw(${i})">GW${l.gw}</button>`).join('')}</div>
     ${renderScoutPitch(lineup,step)}
+    <p class="scout-note">${e(lineup.captaincy_basis || "")}</p>
     <p class="scout-note">Bench: reserve goalkeeper, then substitute priority. Check availability flags before each deadline.</p>
     <h3 style="margin-top:20px">Your squad: hold, sell or monitor</h3>
     <div class="scout-grid">${step.players.map(p=>`<article class="scout-card"><h3>${e(p.name)} · ${e(p.decision)}</h3>
