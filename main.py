@@ -12,6 +12,7 @@ from engine.free_transfers import calc_free_transfers
 from engine.predictor import predict_moves
 from engine.profiler import profile_manager
 from engine.lineup import predict_lineup
+from engine.scout import generate_scout
 
 app = FastAPI(title="FPL Rival Engine MVP")
 app.add_middleware(
@@ -217,6 +218,7 @@ async def get_league_dashboard(
         entry_history = picks_data.get("entry_history") or {}
         return {
             "id": str(entry_id), "name": r["entry_name"], "manager": r["player_name"],
+            "league_rank": r.get("rank"),
             "totalPoints": r["total"] if is_prediction else entry_history.get("total_points"),
             "gwPoints": r["event_total"] if is_prediction else entry_history.get("points"),
             "fts": fts, "chips": [f"{c['name']} (GW{c['event']})" for c in chips],
@@ -248,6 +250,8 @@ async def get_league_dashboard(
                     "player_name": f"{summary.get('player_first_name', '')} {summary.get('player_last_name', '')}".strip(),
                     "total": summary.get("summary_overall_points"),
                     "event_total": summary.get("summary_event_points"),
+                    "rank": next((l.get("entry_rank") for l in summary.get("leagues", {}).get("classic", [])
+                                  if l.get("id") == league_id), None),
                 }
             return await enrich_team(row), None
         except Exception:
@@ -277,4 +281,35 @@ async def get_league_dashboard(
         "teams": teams,
         "viewer_team": viewer_team,
         "viewer_team_error": viewer_team_error,
+        "rank_basis": "Current mini-league rank (not historical rank)",
     }
+
+
+@app.get("/api/entries/{entry_id}/scout")
+async def get_scout_plan(entry_id: int):
+    """Public preview. Add server-side authentication/entitlements before charging."""
+    if entry_id <= 0:
+        raise HTTPException(status_code=400, detail="A valid team ID is required.")
+    try:
+        bootstrap, history, transfers = await asyncio.gather(
+            fpl.get_bootstrap(), fpl.get_entry_history(entry_id), fpl.get_entry_transfers(entry_id),
+        )
+        events = bootstrap.get("events", [])
+        current = next((e["id"] for e in events if e.get("is_current")), None)
+        if current is None:
+            current = max((e["id"] for e in events if e.get("finished")), default=0)
+        start = next((e["id"] for e in events if e.get("is_next")), current + 1)
+        if not current or start > 38:
+            raise HTTPException(status_code=409, detail="No upcoming gameweek with a published squad is available.")
+        picks = await fpl.get_entry_picks(entry_id, current)
+        if picks.get("active_chip") == "freehit":
+            raise HTTPException(status_code=409, detail="Your latest published squad is a temporary Free Hit team. Scout IQ needs your permanent squad; retry once it is published.")
+        fts = calc_free_transfers(history.get("chips", []), transfers, target_gw=start)
+        result = await generate_scout(bootstrap, picks, fts, start)
+        return {"entry_id": entry_id, "source_gw": current, **result}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=502, detail="Scout IQ could not fetch all required FPL data. Please retry.")

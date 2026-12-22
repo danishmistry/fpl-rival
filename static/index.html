@@ -409,6 +409,24 @@
   background: rgba(0, 0, 0, 0.25);
   border-top: 1px dashed rgba(255, 255, 255, 0.15);
 }
+
+.scout-panel { margin-top: 22px; padding: 22px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.scout-panel[hidden] { display: none; }
+.scout-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+.scout-heading h2 { font-size:1.2rem; }
+.scout-heading button { margin-top:0; }
+.scout-preview { font-size:.7rem; color:var(--accent); border:1px solid var(--accent); padding:3px 8px; border-radius:20px; }
+.scout-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:14px; margin:16px 0; }
+.scout-card { padding:16px; background:var(--bg); border:1px solid var(--border); border-radius:10px; line-height:1.6; }
+.scout-card h3 { font-size:.95rem; margin-bottom:8px; }
+.scout-note { font-size:.8rem; color:var(--muted); line-height:1.6; margin:8px 0; }
+.scout-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:14px 0; }
+.scout-tabs button { margin:0; background:transparent; color:var(--accent); border:1px solid var(--border); }
+.scout-tabs button[aria-selected="true"] { background:var(--accent); color:var(--bg); }
+.scout-players { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+.scout-player { padding:5px 9px; background:rgba(56,189,248,.1); border-radius:7px; font-size:.8rem; }
+.scout-panel details { margin:10px 0; line-height:1.6; }
+.scout-panel summary { cursor:pointer; }
 </style>
 </head>
 <body>
@@ -447,8 +465,8 @@
       <input id="rivalSearch" type="text" placeholder="Team or manager name..." oninput="renderTable()" style="width: 200px;" />
     </label>
     <label class="toggle-pill">
-      <input id="revealSelf" type="checkbox" onchange="renderTable(); if (h2hRivalId) renderH2H();" />
-      Self-Scout (Pro)
+      <input id="scoutEnabled" type="checkbox" onchange="toggleScoutIQ()" />
+      Scout IQ Pro
     </label>
     <button onclick="loadSelectedLeague()">Refresh League</button>
   </div>
@@ -506,8 +524,8 @@
         <span>Moves are ranked by the existing scoring rules. A potential hit is allowed only for historically high hit tolerance, and only if the predicted transfer count needs it. Any move beyond a rival's banked FTs is tagged <b>-4 hit</b> because it would cost 4 points to make this gameweek. The predicted pitch applies all listed moves, including these potential hits.</span>
       </div>
 <div class="helper-item">
-        <strong>Self-Scout (Pro)</strong>
-        <span>By default, your own predicted moves stay hidden so you don't bias your transfers. Toggle it on to see how predictable you look to rivals.</span>
+        <strong>Scout IQ Pro — preview</strong>
+        <span>A separate five-gameweek plan for your team, based on returns, consistency, minutes and fixtures. Your H2H pitch always uses your actual squad. No payment or subscription is required for this preview.</span>
       </div>
    </div>
       </div>
@@ -519,7 +537,7 @@
     <table class="grid">
       <thead>
         <tr>
-          <th>#</th>
+          <th title="Current mini-league rank, including when viewing historical gameweeks">Rank<br/><span style="font-size:0.65rem">current</span></th>
           <th>Team / Manager</th>
           <th>GW Pts</th>
           <th>Total</th>
@@ -535,6 +553,13 @@
       <tbody id="tbody"></tbody>
     </table>
   </div>
+<section id="scoutPanel" class="scout-panel" hidden aria-labelledby="scoutHeading">
+  <div class="scout-heading"><h2 id="scoutHeading">Scout IQ Pro <span class="scout-preview">Preview</span></h2>
+    <button type="button" onclick="loadScoutIQ()">Refresh plan</button></div>
+  <p class="scout-note">Your next five gameweeks, refreshed as results, minutes and fixtures change.</p>
+  <div id="scoutStatus" role="status" aria-live="polite" class="scout-note"></div>
+  <div id="scoutContent"></div>
+</section>
 <div class="helper-panel" id="h2hPanel">
   <div class="h2h-header">
     <div class="h2h-title-group">
@@ -631,8 +656,7 @@ function closeH2H() {
   // Labels and selection mode belong to the loaded response, not the dropdown.
   const gwNum = Number(lastData.target_gw);
   const isPred = lastData.is_prediction === true;
-  const revealSelf = document.getElementById('revealSelf').checked;
-  const showMyPred = isPred && revealSelf;
+  const showMyPred = false;
   const myData = lineupData(me, showMyPred);
   const rivalData = lineupData(rival, isPred);
 
@@ -719,7 +743,7 @@ function closeH2H() {
 
   document.getElementById('h2hBody').innerHTML = `
     <div class="h2h-pitches">
-      ${renderPitchCard(me, `${me.name} (You)${isPred && !showMyPred ? ` · GW${me.actual_gw} actual — Self-Scout off` : ''}`, myData, rivalSet, showMyPred)}
+      ${renderPitchCard(me, `${me.name} (You)${isPred && !showMyPred ? ` · GW${me.actual_gw} actual squad` : ''}`, myData, rivalSet, showMyPred)}
       ${renderPitchCard(rival, rival.name, rivalData, mySet, isPred)}
     </div>
   `;
@@ -790,6 +814,10 @@ function onLeagueChange(leagueId) {
       resetH2H();
       leagueBar.style.display = 'none';
       activeTeamId = teamId;
+      scoutRequestId++;
+      scoutData = null;
+      document.getElementById('scoutContent').textContent = '';
+      document.getElementById('scoutStatus').textContent = '';
       status.textContent = `Looking up leagues for team #${teamId}...`;
       tbody.innerHTML = '';
 
@@ -860,6 +888,7 @@ function onLeagueChange(leagueId) {
         document.getElementById('movesHeading').textContent =
           data.is_prediction ? 'Predicted Moves (v1)' : `Actual Moves (GW${data.target_gw})`;
         renderTable();
+        if (document.getElementById('scoutEnabled').checked) loadScoutIQ();
       } catch (err) {
         if (requestId !== leagueRequestId) return;
         status.classList.add('error');
@@ -870,34 +899,110 @@ function onLeagueChange(leagueId) {
       }
     }
 
+
+let scoutRequestId = 0;
+let scoutData = null;
+let scoutGwIndex = 0;
+function scoutEscape(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function enableScoutIQ() {
+  document.getElementById('scoutEnabled').checked = true;
+  toggleScoutIQ();
+  document.getElementById('scoutPanel').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function toggleScoutIQ() {
+  const enabled = document.getElementById('scoutEnabled').checked;
+  document.getElementById('scoutPanel').hidden = !enabled;
+  renderTable();
+  if (enabled) loadScoutIQ();
+  else { scoutRequestId++; scoutData=null; }
+}
+async function loadScoutIQ() {
+  if (!document.getElementById('scoutEnabled').checked || !activeTeamId) return;
+  const requestId=++scoutRequestId;
+  const entryId=String(activeTeamId);
+  const status=document.getElementById('scoutStatus');
+  document.getElementById('scoutPanel').hidden=false;
+  document.getElementById('scoutContent').innerHTML='';
+  scoutData=null;
+  status.textContent='Reviewing recent returns, minutes and the next five fixtures…';
+  try {
+    const response=await fetch(`/api/entries/${encodeURIComponent(entryId)}/scout`);
+    const data=await response.json();
+    if (requestId!==scoutRequestId || entryId!==String(activeTeamId)) return;
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    if (String(data.entry_id)!==entryId) throw new Error('Plan does not match the selected team.');
+    scoutData=data; scoutGwIndex=0;
+    status.textContent=`GW${data.start_gw}–GW${data.end_gw} · Based on your GW${data.source_gw} published squad · ${data.fts} FT · £${Number(data.bank).toFixed(1)}m bank`;
+    renderScoutIQ();
+  } catch(error) {
+    if (requestId!==scoutRequestId) return;
+    status.textContent=`Scout IQ unavailable: ${error.message}`;
+  }
+}
+function selectScoutGw(index) { scoutGwIndex=index; renderScoutIQ(); }
+function renderScoutIQ() {
+  if (!scoutData) return;
+  const d=scoutData, e=scoutEscape, lineup=d.lineups[scoutGwIndex];
+  const move=d.move;
+  const node=p=>`<span class="scout-player">${e(p.name)}${p.id===lineup.captain_id?' · C':p.id===lineup.vice_captain_id?' · VC':''}${!p.available?' · check flag':''}</span>`;
+  const fixtureText=w=>w.fixtures.length ? w.fixtures.map(f=>`${e(f.opponent)} (${f.home?'H':'A'})`).join(' + ') : 'Blank / unscheduled';
+  const transfer=move ? `<strong>${e(move.out)} → ${e(move.in)}</strong><p>${e(move.reason)}</p>
+    <p class="scout-note">£${Number(move.price).toFixed(1)}m · +${e(move.rating_gain)} five-week XI rating (not points).</p>
+    <p class="scout-note">${e(move.affordability)} Market-value bank after move: £${Number(move.market_bank_after).toFixed(1)}m.</p>`
+    : '<p>No sufficiently strong, provisionally affordable free-transfer improvement was selected from the researched shortlist. Review availability flags below.</p>';
+  document.getElementById('scoutContent').innerHTML=`
+    <p class="scout-note">${e(d.notice)}</p>
+    <div class="scout-grid"><div class="scout-card"><h3>${e(d.action)}</h3>${transfer}</div>
+    <div class="scout-card"><h3>Alternatives to review</h3>${d.alternatives.length?d.alternatives.map(a=>`<p><strong>${e(a.out)} → ${e(a.in)}</strong><br/>${e(a.reason)}<br/><span class="scout-note">${e(a.affordability)}</span></p>`).join(''):'No other qualifying options in the researched shortlist.'}</div></div>
+    <h3>Five-gameweek lineup plan</h3><p class="scout-note">${e(d.lineup_basis)} Future weeks assume current availability continues. Recheck each deadline.</p>
+    <div class="scout-tabs" role="tablist" aria-label="Gameweek">${d.lineups.map((l,i)=>`<button type="button" role="tab" aria-selected="${i===scoutGwIndex}" onclick="selectScoutGw(${i})">GW${l.gw}</button>`).join('')}</div>
+    <div class="scout-card"><h3>GW${lineup.gw} · ${e(lineup.formation)}</h3>
+    ${[1,2,3,4].map(pos=>`<div class="scout-players">${lineup.starting_xi.filter(p=>p.position===pos).map(node).join('')}</div>`).join('')}
+    <p class="scout-note">Bench: reserve goalkeeper, then substitute priority</p><div class="scout-players">${lineup.bench.map(node).join('')}</div></div>
+    <h3 style="margin-top:20px">Your squad: hold, sell or monitor</h3>
+    <div class="scout-grid">${d.players.map(p=>`<article class="scout-card"><h3>${e(p.name)} · ${e(p.decision)}</h3>
+    <p>${e(p.ppg)} points/GW · ${Math.round(p.consistency*100)}% with 4+ points · ${p.samples} completed GWs</p>
+    <p class="scout-note">${e(p.role)} ${e(p.confidence)}</p>
+    <p class="scout-note">${p.weeks.map(w=>`GW${w.gw}: ${fixtureText(w)}`).join('<br/>')}</p>
+    <details><summary>Underlying context</summary><p class="scout-note">${e(p.underlying)}</p></details></article>`).join('')}</div>
+    <details><summary>How this recommendation works</summary><p class="scout-note">${e(d.method)}</p><p class="scout-note">${e(d.scope)} ${d.candidate_count} non-owned players researched.${d.failed_histories?' Some candidate histories were unavailable.':''}</p></details>`;
+}
+
     function renderTable() {
       if (!cachedData) return;
-      const revealSelf = document.getElementById('revealSelf').checked;
+
       const query = (document.getElementById('rivalSearch')?.value || '').trim().toLowerCase();
       const tbody = document.getElementById('tbody');
       const status = document.getElementById('status');
 
-      const ranked = cachedData.teams.map((t, i) => ({ team: t, rank: i + 1 }));
+      const displayed = [...cachedData.teams];
+      const viewer = cachedData.viewer_team;
+      const outside = viewer && !displayed.some(t => String(t.id) === String(viewer.id));
+      if (outside) displayed.push(viewer);
+      const ranked = displayed.map(t => ({team: t, rank: t.league_rank ?? '—',
+        appended: outside && String(t.id) === String(viewer.id)}));
       const filtered = query
         ? ranked.filter(({ team }) =>
-            team.name.toLowerCase().includes(query) ||
+            String(team.id) === String(activeTeamId) || team.name.toLowerCase().includes(query) ||
             team.manager.toLowerCase().includes(query)
           )
         : ranked;
 lastData = cachedData;
 
       status.textContent = query
-        ? `Showing ${filtered.length} of ${cachedData.teams.length} managers matching "${query}".`
-        : `Loaded ${cachedData.teams.length} managers • GW${cachedData.target_gw} ${cachedData.is_prediction ? "predicted (all listed moves applied, including hits)" : "actual (current league members shown)"}.`;
+        ? `Showing ${filtered.length} of ${displayed.length} managers matching "${query}".`
+        : `Loaded ${displayed.length} managers • GW${cachedData.target_gw} ${cachedData.is_prediction ? "predicted (all listed moves applied, including hits)" : "actual (current league members shown)"}.`;
 
       if (!filtered.length) {
         tbody.innerHTML = `<tr><td colspan="8" class="manager-sub">No rivals match "${query}".</td></tr>`;
         return;
       }
 
-      tbody.innerHTML = filtered.map(({ team: t, rank }) => {
+      tbody.innerHTML = filtered.map(({ team: t, rank, appended }) => {
         const isMe = activeTeamId && String(t.id) === String(activeTeamId);
-        const hideMoves = isMe && !revealSelf;
+        const hideMoves = isMe;
 
         const ftClass = t.fts >= 3 ? 'ft-badge ft-high' : 'ft-badge';
         const chipsHtml = t.chips.length
@@ -905,7 +1010,10 @@ lastData = cachedData;
           : '<span class="manager-sub">None</span>';
 
        let predHtml;
-        if (!cachedData.is_prediction) {
+        if (isMe) {
+          predHtml = '<button class="h2h-btn" type="button" onclick="enableScoutIQ()">' +
+            (document.getElementById('scoutEnabled').checked ? 'View Scout IQ Pro plan' : 'Enable Scout IQ Pro') + '</button>';
+        } else if (!cachedData.is_prediction) {
           const actualMoves = (t.transfers || []).filter(tx => Number(tx.event) === Number(cachedData.target_gw));
           predHtml = actualMoves.map(tx => `<div class="pred-item">${tx.out} → <strong>${tx.in}</strong></div>`).join('')
             || '<span class="manager-sub">No transfers this gameweek</span>';
@@ -940,6 +1048,7 @@ lastData = cachedData;
           || '<span class="manager-sub">None</span>';
 
         return `
+          ${appended ? '<tr><td colspan="8" class="manager-sub">Your team · outside the displayed top 20</td></tr>' : ''}
           <tr class="${isMe ? 'is-me' : ''}">
             <td>${rank}</td>
             <td>
