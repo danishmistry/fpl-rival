@@ -1,5 +1,6 @@
 ﻿from collections import OrderedDict
 import asyncio
+from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -108,6 +109,7 @@ async def get_entry_leagues(entry_id: int):
 @app.get("/api/leagues/{league_id}")
 async def get_league_dashboard(
     league_id: int, target_gw: int = Query(default=17, ge=2, le=38),
+    viewer_entry_id: Annotated[int | None, Query(ge=1)] = None,
 ):
     try:
         bootstrap, standings = await asyncio.gather(
@@ -228,8 +230,38 @@ async def get_league_dashboard(
                           for t in known_transfers],
         }
 
+    displayed_rows = results[:20]
+    viewer_in_table = any(r["entry"] == viewer_entry_id for r in displayed_rows)
+
+    async def load_extra_viewer():
+        if viewer_entry_id is None or viewer_in_table:
+            return None, None
+        try:
+            # Reuse a standings row if available, otherwise fetch the public
+            # entry summary directly. No paging through the whole league.
+            row = next((r for r in results if r["entry"] == viewer_entry_id), None)
+            if row is None:
+                summary = await fpl.get_entry_summary(viewer_entry_id)
+                row = {
+                    "entry": viewer_entry_id,
+                    "entry_name": summary.get("name") or f"Team #{viewer_entry_id}",
+                    "player_name": f"{summary.get('player_first_name', '')} {summary.get('player_last_name', '')}".strip(),
+                    "total": summary.get("summary_overall_points"),
+                    "event_total": summary.get("summary_event_points"),
+                }
+            return await enrich_team(row), None
+        except Exception:
+            # A failed viewer lookup must not hide the league's top 20.
+            return None, "Your team could not be loaded. Try Refresh League."
+
     try:
-        teams = await asyncio.gather(*(enrich_team(r) for r in results[:20]))
+        loaded = await asyncio.gather(
+            *(enrich_team(r) for r in displayed_rows), load_extra_viewer(),
+        )
+        teams = loaded[:-1]
+        viewer_team, viewer_team_error = loaded[-1]
+        if viewer_in_table:
+            viewer_team = next(t for t in teams if t["id"] == str(viewer_entry_id))
     except HTTPException:
         raise
     except Exception as e:
@@ -243,4 +275,6 @@ async def get_league_dashboard(
         "prediction_move_policy": "free_transfers_plus_one_for_historical_hit_takers",
         "positions": {p["web_name"]: p["element_type"] for p in elements_by_id.values()},
         "teams": teams,
+        "viewer_team": viewer_team,
+        "viewer_team_error": viewer_team_error,
     }

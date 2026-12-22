@@ -615,9 +615,18 @@ function closeH2H() {
     }
 
   function renderH2H() {
-  const me = (lastData?.teams || []).find(x => String(x.id) === String(activeTeamId));
+  const viewer = lastData?.viewer_team;
+  const me = (viewer && String(viewer.id) === String(activeTeamId))
+    ? viewer
+    : (lastData?.teams || []).find(x => String(x.id) === String(activeTeamId));
   const rival = (lastData?.teams || []).find(x => String(x.id) === String(h2hRivalId));
-  if (!me || !rival) return;
+  if (!me || !rival) {
+    document.getElementById('h2hTitle').textContent = 'H2H unavailable';
+    document.getElementById('h2hBody').textContent = !me
+      ? (lastData?.viewer_team_error || 'Your team is not available for comparison. Try Refresh League.')
+      : 'This rival is not available in the loaded league. Try Refresh League.';
+    return;
+  }
 
   // Labels and selection mode belong to the loaded response, not the dropdown.
   const gwNum = Number(lastData.target_gw);
@@ -836,7 +845,8 @@ function onLeagueChange(leagueId) {
       status.textContent = `Loading GW${targetGw}...`;
       document.getElementById('leagueTitle').textContent = `Loading GW${targetGw}...`;
       try {
-        const res = await fetch(`/api/leagues/${leagueId}?target_gw=${targetGw}`);
+        const viewerQuery = activeTeamId ? `&viewer_entry_id=${encodeURIComponent(activeTeamId)}` : '';
+        const res = await fetch(`/api/leagues/${leagueId}?target_gw=${targetGw}${viewerQuery}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         // A slower request must never overwrite a newer gameweek or league.
