@@ -482,13 +482,23 @@
 }
 
 /* News cards share a baseline without affecting expandable Scout cards. */
-#newsItems { align-items:stretch; gap:16px; }
-#newsItems > .scout-card { display:flex; flex-direction:column; gap:12px; padding:18px; }
-#newsItems > .scout-card h3 { margin:0; font-size:.95rem; line-height:1.5; }
-#newsItems > .scout-card .scout-note { margin:0 0 4px; font-size:.78rem; line-height:1.5; }
-#newsItems > .scout-card > a { margin-top:auto; padding-top:8px; font-size:.85rem; line-height:1.5; text-underline-offset:3px; }
-#newsItems > .scout-card > a:focus-visible { outline:2px solid var(--accent); outline-offset:4px; border-radius:2px; }
-@media(max-width:600px) { #newsItems { grid-template-columns:1fr; } }
+:is(#newsItems, #scoutNewsItems) { align-items:stretch; gap:16px; }
+:is(#newsItems, #scoutNewsItems) > .scout-card { display:flex; flex-direction:column; gap:12px; padding:18px; }
+:is(#newsItems, #scoutNewsItems) > .scout-card h3 { margin:0; font-size:.95rem; line-height:1.5; }
+:is(#newsItems, #scoutNewsItems) > .scout-card .scout-note { margin:0 0 4px; font-size:.78rem; line-height:1.5; }
+:is(#newsItems, #scoutNewsItems) > .scout-card > a { margin-top:auto; padding-top:8px; font-size:.85rem; line-height:1.5; text-underline-offset:3px; }
+:is(#newsItems, #scoutNewsItems) > .scout-card > a:focus-visible { outline:2px solid var(--accent); outline-offset:4px; border-radius:2px; }
+@media(max-width:600px) { :is(#newsItems, #scoutNewsItems) { grid-template-columns:1fr; } }
+
+#scoutHelpButton[hidden], #scoutHelp[hidden] { display:none !important; }
+#teamIdHelper { position:relative; padding-right:90px; }
+#teamIdHelper > .h2h-close { position:absolute; right:14px; top:14px; }
+#scoutPanel { scroll-margin-top:16px; }
+#scoutContent { overflow-anchor:none; }
+.scout-news { padding:16px; margin:16px 0 22px; border:1px solid var(--border); border-radius:10px; }
+.decision-hold { color:var(--green); }
+.decision-monitor { color:var(--amber); }
+.decision-sell { color:var(--rose); }
 </style>
 </head>
 <body>
@@ -553,6 +563,7 @@
   </div>
 
 <div class="helper-panel" id="teamIdHelper">
+  <button class="h2h-close" type="button" onclick="toggleTeamIdHelper()" aria-label="Close team ID help">✕ Close</button>
   <div style="color: var(--text); font-weight: 600; margin-bottom: 6px;">
     How to find your FPL Team ID
   </div>
@@ -647,7 +658,7 @@
 <section id="scoutPanel" class="scout-panel" hidden aria-labelledby="scoutHeading">
   <div class="scout-heading"><div class="scout-title">
     <h2 id="scoutHeading">Scout IQ Pro <span class="scout-preview">Preview</span></h2>
-    <button id="scoutHelpButton" class="th-help-btn" type="button" aria-label="How this recommendation works" aria-expanded="false" aria-controls="scoutHelp" onclick="toggleScoutHelp()" onkeydown="if(event.key==='Escape') toggleScoutHelp(false)">?</button>
+    <button hidden id="scoutHelpButton" class="th-help-btn" type="button" aria-label="How this recommendation works" aria-expanded="false" aria-controls="scoutHelp" onclick="toggleScoutHelp()" onkeydown="if(event.key==='Escape') toggleScoutHelp(false)">?</button>
   </div>
     <!-- Hidden for now; Refresh League also rebuilds an enabled Scout plan. -->
     <button id="scoutRefreshButton" type="button" onclick="loadScoutIQ()" hidden>Refresh plan</button></div>
@@ -657,6 +668,11 @@
   </div>
   <p class="scout-note">Your next five gameweeks, refreshed as results, minutes and fixtures change.</p>
   <div id="scoutStatus" role="status" aria-live="polite" class="scout-note"></div>
+  <section class="scout-news" aria-labelledby="scoutNewsHeading">
+    <div class="scout-heading"><h3 id="scoutNewsHeading">News Centre</h3><button type="button" onclick="loadNewsCentre()">Refresh news</button></div>
+    <p class="scout-note">Team news and press conferences from BBC Sport. Links open the BBC Sport website in a new tab.</p>
+    <p id="scoutNewsStatus" role="status"></p><div id="scoutNewsItems" class="scout-grid"></div>
+  </section>
   <div id="scoutContent"></div>
 </section>
 <div class="helper-panel" id="h2hPanel">
@@ -1023,7 +1039,7 @@ function toggleScoutIQ() {
   const enabled = document.getElementById('scoutEnabled').checked;
   document.getElementById('scoutPanel').hidden = !enabled;
   renderTable();
-  if (enabled) loadScoutIQ();
+  if (enabled) {loadScoutIQ();document.getElementById('scoutPanel').scrollIntoView({behavior:'smooth',block:'start'});}
   else { scoutRequestId++; scoutData=null; scoutLoading=false; scoutError=''; }
   if (h2hRivalId) renderH2H();
 }
@@ -1037,6 +1053,7 @@ async function loadScoutIQ() {
   scoutData=null; scoutLoading=true; scoutError='';
   if (h2hRivalId) renderH2H();
   status.textContent='Reviewing recent returns, minutes and the next five fixtures…';
+  loadNewsCentre();
   try {
     const response=await fetch(`/api/entries/${encodeURIComponent(entryId)}/scout`);
     const data=await response.json();
@@ -1058,12 +1075,28 @@ async function loadScoutIQ() {
   }
 }
 function toggleScoutHelp(force) {
+  return; // Scoring explanation is hidden from the public UI.
   const help=document.getElementById('scoutHelp');
   const open=typeof force==='boolean' ? force : help.hidden;
   help.hidden=!open;
   document.getElementById('scoutHelpButton').setAttribute('aria-expanded',String(open));
 }
-function selectScoutGw(index) { scoutGwIndex=index; renderScoutIQ(); }
+function scoutDecisionClass(decision) {
+  return ({hold:'decision-hold',monitor:'decision-monitor',sell:'decision-sell'})[String(decision).toLowerCase()] || '';
+}
+function selectScoutGw(index, source='tabs') {
+  if(!scoutData || !Number.isInteger(index) || !scoutData.steps?.[index])return;
+  const selector=source==='schedule'?'.scout-schedule':'.scout-tabs';
+  const old=document.querySelector(selector);
+  const top=old?old.getBoundingClientRect().top:null;
+  scoutGwIndex=index;renderScoutIQ();
+  const updated=document.querySelector(selector);
+  if(updated && top!==null){
+    const delta=updated.getBoundingClientRect().top-top;
+    window.scrollBy({top:delta,left:0,behavior:'instant'});
+    updated.querySelectorAll('button')[index]?.focus({preventScroll:true});
+  }
+}
 function renderScoutPitch(lineup, step) {
   const e=scoutEscape;
   const viewer=lastData?.viewer_team || (lastData?.teams || []).find(t=>String(t.id)===String(activeTeamId));
@@ -1090,8 +1123,9 @@ function toggleNewsCentre(){const panel=document.getElementById('newsCentre');pa
 let newsExpiryTimer=null;
 function renderNewsLinks(items){
   if(newsExpiryTimer!==null && typeof window!=='undefined')window.clearTimeout(newsExpiryTimer);
-  const holder=document.getElementById('newsItems'), status=document.getElementById('newsStatus');holder.innerHTML='';
   const active=items.filter(i=>i.active!==false && Date.parse(i.expires_at)>Date.now());
+  for(const [holderId,statusId] of [['newsItems','newsStatus'],['scoutNewsItems','scoutNewsStatus']]) {
+  const holder=document.getElementById(holderId),status=document.getElementById(statusId);if(!holder||!status)continue;holder.innerHTML='';
   for(const item of active){
     const url=new URL(item.url);
     if(url.protocol!=='https:' || !['bbc.co.uk','www.bbc.co.uk','bbc.com','www.bbc.com'].includes(url.hostname) || url.username || url.password || !url.pathname.startsWith('/sport/football/live/'))continue;
@@ -1102,6 +1136,7 @@ function renderNewsLinks(items){
     card.appendChild(heading);card.appendChild(note);card.appendChild(link);holder.appendChild(card);
   }
   status.textContent=active.length?`${active.length} team-news link${active.length===1?'':'s'}.`:'No current team-news links. Check back before the next deadline.';
+  }
   if(active.length && typeof window!=='undefined' && window.setTimeout){
     const delay=Math.max(50,Math.min(2147483647,Math.min(...active.map(i=>Date.parse(i.expires_at)))-Date.now()+50));
     newsExpiryTimer=window.setTimeout(()=>renderNewsLinks(items),delay);
@@ -1111,12 +1146,13 @@ async function loadNewsCentre(){
   const request=++newsRequestId, status=document.getElementById('newsStatus'), holder=document.getElementById('newsItems');
   if(newsExpiryTimer!==null && typeof window!=='undefined')window.clearTimeout(newsExpiryTimer);
   status.textContent='Loading team-news links…';holder.innerHTML='';
+  document.getElementById('scoutNewsStatus').textContent=status.textContent;document.getElementById('scoutNewsItems').innerHTML='';
   try {
     const r=await fetch('/api/scout/news-links',{cache:'no-store'});
     if(!r.ok)throw Error(`News links unavailable (HTTP ${r.status}).`);
     const data=await r.json();if(request!==newsRequestId)return;
     renderNewsLinks(data.items||[]);
-  } catch(e){if(request===newsRequestId){holder.innerHTML='';status.textContent=e.message+' Use Refresh news to retry.';}}
+  } catch(e){if(request===newsRequestId){holder.innerHTML='';status.textContent=e.message+' Use Refresh news to retry.';document.getElementById('scoutNewsStatus').textContent=status.textContent;document.getElementById('scoutNewsItems').innerHTML='';}}
 }
 
 function reviewedSourceCards(items) {
@@ -1137,7 +1173,7 @@ function renderScoutIQ() {
   }
   const lineup=step.lineup;
   const moves=step.moves || (step.move ? [step.move] : []);
-  document.getElementById('scoutHelpText').textContent=`${d.method}\n\n${d.scope}\n${d.candidate_count} players outside your squad checked.${d.failed_histories?' Some candidate histories were unavailable.':''}`;
+
   const fixtureText=w=>w.fixtures.length ? w.fixtures.map(f=>`${e(f.opponent)} (${f.home?'Home':'Away'})`).join(' + ') : 'No fixture scheduled';
   const transfer=moves.length ? moves.map((move,i)=>`<div class="scout-transfer">
     <strong>${i+1}. ${e(move.out)} → ${e(move.in)}</strong><p>${e(move.reason)}</p>
@@ -1151,18 +1187,18 @@ function renderScoutIQ() {
   document.getElementById('scoutContent').innerHTML=`
     <p class="scout-note">${e(d.notice)}</p>
     ${(d.review_warnings||[]).map(w=>`<p role="status">${e(w)}</p>`).join('')}
-    <details class="scout-information"><summary><span class="information-icon" aria-hidden="true">i</span><strong>Reviewed podcast &amp; team news · GW${step.gw} (${(step.reviewed_inputs||[]).length})</strong></summary><p class="scout-note">These updates have been checked before publication. We use the latest team news when reports disagree. Head-to-head points estimates still come from Fantasy Premier League.</p><div class="scout-grid">${reviewedSourceCards(step.reviewed_inputs)}</div>${(step.reviewed_inputs||[]).length?'':'<p>No reviewed news for this gameweek. Recommendations are based on player results, playing time and fixtures.</p>'}</details>
-    <div class="scout-schedule">${d.steps.map((s,i)=>`<button type="button" aria-pressed="${i===scoutGwIndex}" onclick="selectScoutGw(${i})"><strong>GW${s.gw}</strong><br/>${stepSummary(s)}<br/><span class="scout-note">${s.fts_before} free transfers${s.fts_next===null?' · season ends':` → ${s.fts_next} next gameweek`}</span></button>`).join('')}</div>
+
+    <div class="scout-schedule">${d.steps.map((s,i)=>`<button type="button" aria-pressed="${i===scoutGwIndex}" onclick="selectScoutGw(${i},'schedule')"><strong>GW${s.gw}</strong><br/>${stepSummary(s)}<br/><span class="scout-note">${s.fts_before} free transfers${s.fts_next===null?' · season ends':` → ${s.fts_next} next gameweek`}</span></button>`).join('')}</div>
     <div class="scout-grid"><div class="scout-card"><h3>GW${step.gw} · ${e(step.action)}</h3>${transfer}
       <p class="scout-note">${step.fts_before} free transfers before · ${step.transfers_used} used · ${step.fts_after} remaining · ${step.fts_next===null?'Season ends.':`${step.fts_next} available next gameweek.`}<br/>Estimated money available: £${Number(step.bank_before).toFixed(1)}m → £${Number(step.bank_after).toFixed(1)}m.</p></div>
-    <div class="scout-card"><h3>${moves.length?'Alternatives to the final move':'Alternatives to review'}</h3>${step.alternatives.length?step.alternatives.map(a=>`<p><strong>${e(a.out)} → ${e(a.in)}</strong><br/>${e(a.reason)}<br/><span class="scout-note">${e(a.affordability)}</span></p>`).join(''):'No other suitable transfers found among the players checked.'}</div></div>
+    <div class="scout-card"><h3>Other options</h3>${step.alternatives.length?step.alternatives.map(a=>`<div class="scout-transfer"><p><strong>${e(a.out)} → ${e(a.in)}</strong><br/>${e(a.reason)}<br/><span class="scout-note">${e(a.affordability)}</span></p></div>`).join(''):'No other suitable transfers found among the players checked.'}</div></div>
     <h3>Five-gameweek lineup plan</h3><p class="scout-note">${e(d.lineup_basis)} Later weeks assume players remain available. Check team news before each deadline.</p>
     <div class="scout-tabs" role="tablist" aria-label="Gameweek">${d.lineups.map((l,i)=>`<button type="button" role="tab" aria-selected="${i===scoutGwIndex}" onclick="selectScoutGw(${i})">GW${l.gw}</button>`).join('')}</div>
     ${renderScoutPitch(lineup,step)}
     <p class="scout-note">${e(lineup.captaincy_basis || "")}</p>
     <p class="scout-note">Bench: reserve goalkeeper, then substitute priority. Check availability flags before each deadline.</p>
     <h3 style="margin-top:20px">Your squad: hold, sell or monitor</h3>
-    <div class="scout-grid">${step.players.map(p=>`<article class="scout-card"><h3>${e(p.name)} · ${e(p.decision)}</h3>
+    <div class="scout-grid">${step.players.map(p=>`<article class="scout-card"><h3>${e(p.name)} · <span class="${scoutDecisionClass(p.decision)}">${e(p.decision)}</span></h3>
     <p>${e(p.ppg)} points per gameweek · ${Math.round(p.consistency*100)}% with 4+ points · ${p.samples} completed gameweeks</p>
     <p class="scout-note">${e(p.role)} ${e(p.confidence)}</p>
     <p class="scout-note">${p.weeks.map(w=>`GW${w.gw}: ${fixtureText(w)}`).join('<br/>')}</p>
