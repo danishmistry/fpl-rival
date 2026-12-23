@@ -32,7 +32,7 @@ def connection():
                 conn.execute('CREATE TABLE IF NOT EXISTS scout_reviewed_inputs (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL)')
                 yield conn,mark
         finally:conn.close()
-    except (Conflict,StoreUnavailable):raise
+    except (Conflict,StoreUnavailable,ValueError):raise
     except Exception as exc:raise StoreUnavailable('Published-input storage is unavailable; no change was confirmed.') from exc
 
 def document():

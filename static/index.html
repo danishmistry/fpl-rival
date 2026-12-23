@@ -511,6 +511,12 @@
 #helperPanel > .h2h-close { position:absolute; top:14px; right:14px; }
 #helperPanel > div:first-of-type { padding-right:80px; }
 .scout-news[hidden] { display:none; }
+.scout-feedback { border-top:1px solid var(--border); padding-top:12px; margin-top:12px; overflow-wrap:anywhere; }
+.scout-feedback summary { color:var(--accent,#38bdf8); cursor:pointer; padding:5px 0; }
+.scout-feedback label { display:block; margin:12px 0; }
+.scout-feedback select { display:block; width:100%; min-width:0; margin-top:6px; }
+.scout-feedback button { margin:8px 0; }
+.scout-feedback p { margin:10px 0; }
 </style>
 </head>
 <body>
@@ -1187,6 +1193,89 @@ function reviewedSourceCards(items) {
   }).join('');
 }
 
+let feedbackBrowserSession = null;
+function feedbackBrowserId() {
+  if (feedbackBrowserSession) return feedbackBrowserSession;
+  try { feedbackBrowserSession = localStorage.getItem('fpl-rival-feedback-browser-v1'); } catch (_) {}
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(feedbackBrowserSession || '')) {
+    feedbackBrowserSession = crypto.randomUUID();
+    try { localStorage.setItem('fpl-rival-feedback-browser-v1', feedbackBrowserSession); } catch (_) {}
+  }
+  return feedbackBrowserSession;
+}
+function feedbackControl(kind, id) {
+  if (kind==='eye' ? !Number.isInteger(id) : !/^[a-f0-9]{64}$/.test(id || '')) return '';
+  return `<details class="scout-feedback" data-kind="${kind}" data-id="${id}" ontoggle="openScoutFeedback(this)"><summary>${kind==='eye'?'Watched the match?':'Rate this suggestion'}</summary><div class="feedback-body"></div></details>`;
+}
+async function feedbackRequest(path, options={}) {
+  return readApiResponse(await fetch(path, {...options, headers:{'Content-Type':'application/json','X-Feedback-Browser':feedbackBrowserId()},cache:'no-store'}));
+}
+async function openScoutFeedback(panel) {
+  if (!panel.open || panel.dataset.loaded==='yes') return;
+  panel.dataset.loaded='yes';
+  const body=panel.querySelector('.feedback-body');
+  body.textContent='Loading feedback…';
+  try {
+    if (panel.dataset.kind==='eye') {
+      const data=await feedbackRequest(`/api/scout/feedback/players/${panel.dataset.id}`);
+      if (!panel.isConnected) return;
+      if (!data.items.length) { body.textContent='No completed appearances in the past 14 days to rate.'; return; }
+      body.innerHTML=`<label>Which match did you watch?<select class="feedback-match" onchange="loadScoutFeedback(this.closest('details'),this.value)">${data.items.map(x=>`<option value="${scoutEscape(x.id)}">${scoutEscape(x.title)} · ${scoutEscape(x.kickoff.slice(0,10))}</option>`).join('')}</select></label><div class="feedback-vote"></div>`;
+      await loadScoutFeedback(panel,data.items[0].id);
+    } else {
+      body.innerHTML='<div class="feedback-vote"></div>';
+      await loadScoutFeedback(panel,panel.dataset.id);
+    }
+  } catch(error) {
+    panel.dataset.loaded='';
+    body.textContent=`${friendlyRequestError(error)} Close and reopen this box to retry.`;
+  }
+}
+const feedbackLabels={poor:'Poor',average:'Average',good:'Good',quiet:'Quiet',some:'Some involvement',lots:'Lots of involvement',sensible:'Looks sensible',unsure:'Not sure',disagree:'Wouldn’t make this move',none:'No particular reason',form:'Recent performances',minutes:'Playing time',fixtures:'Fixtures',budget:'Cost / selling price',team_fit:'Doesn’t suit my team',other:'Other'};
+function feedbackForm(data) {
+  const e=scoutEscape;
+  const field=(name,title,choices)=>`<label>${title}<select name="${name}" required><option value="">Choose…</option>${choices.map(c=>`<option value="${c}" ${data.own?.[name]===c?'selected':''}>${e(feedbackLabels[c])}</option>`).join('')}</select></label>`;
+  const counts=Object.entries(data.counts).filter(([field])=>field!=='reason').map(([field,values])=>`<p class="scout-note">${field==='performance'?'Performance':field==='involvement'?'Attacking involvement':'Suggestion'}: ${Object.entries(values).map(([label,n])=>`${e(feedbackLabels[label])}: ${n}`).join(' · ')}</p>`).join('');
+  return `<p><strong>${e(data.context.title)}</strong></p><p class="scout-note">${data.total} response${data.total===1?'':'s'} · Community opinions, not verified results.</p>${counts}
+    <p class="scout-note">Collected for feedback only. This does not change recommendations or predicted points. One saved response per browser; you can update yours.</p>
+    ${data.closed?'<p>Feedback is now closed for this item.</p>':`<form onsubmit="saveScoutFeedback(event,this)">
+    ${data.kind==='eye'?`<p>Only rate matches you watched. If you didn’t watch, leave this blank.</p>${field('performance','How did they play?',['poor','average','good'])}${field('involvement','How involved were they in attacks?',['quiet','some','lots'])}`:`<p>Does this move make sense before the gameweek? This is not a rating of how it turned out.</p>${field('verdict','What do you think?',['sensible','unsure','disagree'])}${field('reason','What influenced your answer?',['none','form','minutes','fixtures','budget','team_fit','other'])}`}
+    <button type="submit">${data.own?'Update feedback':'Save feedback'}</button></form>`}<p class="feedback-status scout-note" role="status"></p>`;
+}
+async function loadScoutFeedback(panel, key) {
+  panel.dataset.target=key;
+  const box=panel.querySelector('.feedback-vote');
+  box.textContent='Loading responses…';
+  try {
+    const data=await feedbackRequest(`/api/scout/feedback/${key}`);
+    if (!panel.isConnected || panel.dataset.target!==key) return;
+    box.innerHTML=feedbackForm(data);
+  } catch(error) {
+    if (panel.dataset.target!==key) return;
+    panel.dataset.loaded='';
+    box.textContent=`${friendlyRequestError(error)} Close and reopen this box to retry.`;
+  }
+}
+async function saveScoutFeedback(event, form) {
+  event.preventDefault();
+  const panel=form.closest('details'), box=panel.querySelector('.feedback-vote');
+  const key=panel.dataset.target, button=form.querySelector('button');
+  const ratings=Object.fromEntries(new FormData(form));
+  button.disabled=true;
+  box.querySelector('.feedback-status').textContent='Saving…';
+  try {
+    const data=await feedbackRequest(`/api/scout/feedback/${key}`,{method:'POST',body:JSON.stringify({ratings})});
+    if (!panel.isConnected || panel.dataset.target!==key) return;
+    box.innerHTML=feedbackForm(data);
+    box.querySelector('.feedback-status').textContent='Thanks — your feedback has been saved.';
+  } catch(error) {
+    if (panel.dataset.target===key) {
+      box.querySelector('.feedback-status').textContent=friendlyRequestError(error);
+      button.disabled=false;
+    }
+  }
+}
+
 function renderScoutIQ() {
   if (!scoutData) return;
   const d=scoutData, e=scoutEscape, step=d.steps?.[scoutGwIndex];
@@ -1201,20 +1290,20 @@ function renderScoutIQ() {
   const transfer=moves.length ? moves.map((move,i)=>`<div class="scout-transfer">
     <strong>${i+1}. ${e(move.out)} → ${e(move.in)}</strong><p>${e(move.reason)}</p>
     <p class="scout-note">£${Number(move.price).toFixed(1)}m · +${e(move.rating_gain)} improvement in your team rating across the remaining weeks (not predicted points).</p>
-    <p class="scout-note">${e(move.affordability)} Estimated money left after this move: £${Number(move.market_bank_after).toFixed(1)}m.</p></div>`).join('')
+    <p class="scout-note">${e(move.affordability)} Estimated money left after this move: £${Number(move.market_bank_after).toFixed(1)}m.</p>${feedbackControl("suggestion",move.feedback_id)}${feedbackControl("eye",move.in_id)}</div>`).join('')
     : `<p>${e(step.roll_reason)}</p>`;
   const stepSummary=s=>{
     const planned=s.moves || (s.move?[s.move]:[]);
     return planned.length ? planned.map(m=>`${e(m.out)} → ${e(m.in)}`).join('<br/>') : e(s.action);
   };
   document.getElementById('scoutContent').innerHTML=`
-    <p class="scout-note">${e(d.notice)}</p>
+    <p class="scout-note">${e(d.notice)}</p>${d.feedback_notice?`<p class="scout-note">${e(d.feedback_notice)}</p>`:""}
     ${(d.review_warnings||[]).map(w=>`<p role="status">${e(w)}</p>`).join('')}
 
     <div class="scout-schedule">${d.steps.map((s,i)=>`<button type="button" aria-pressed="${i===scoutGwIndex}" onclick="selectScoutGw(${i},'schedule')"><strong>GW${s.gw}</strong><br/>${stepSummary(s)}<br/><span class="scout-note">${s.fts_before} free transfers${s.fts_next===null?' · season ends':` → ${s.fts_next} next gameweek`}</span></button>`).join('')}</div>
     <div class="scout-grid"><div class="scout-card"><h3>GW${step.gw} · ${e(step.action)}</h3>${transfer}
       <p class="scout-note">${step.fts_before} free transfers before · ${step.transfers_used} used · ${step.fts_after} remaining · ${step.fts_next===null?'Season ends.':`${step.fts_next} available next gameweek.`}<br/>Estimated money available: £${Number(step.bank_before).toFixed(1)}m → £${Number(step.bank_after).toFixed(1)}m.</p></div>
-    <div class="scout-card"><h3>Other options</h3>${step.alternatives.length?step.alternatives.map(a=>`<div class="scout-transfer"><p><strong>${e(a.out)} → ${e(a.in)}</strong><br/>${e(a.reason)}<br/><span class="scout-note">${e(a.affordability)}</span></p></div>`).join(''):'No other suitable transfers found among the players checked.'}</div></div>
+    <div class="scout-card"><h3>Other options</h3>${step.alternatives.length?step.alternatives.map(a=>`<div class="scout-transfer"><p><strong>${e(a.out)} → ${e(a.in)}</strong><br/>${e(a.reason)}<br/><span class="scout-note">${e(a.affordability)}</span></p>${feedbackControl("suggestion",a.feedback_id)}${feedbackControl("eye",a.in_id)}</div>`).join(''):'No other suitable transfers found among the players checked.'}</div></div>
     <h3>Five-gameweek lineup plan</h3><p class="scout-note">${e(d.lineup_basis)} Later weeks assume players remain available. Check team news before each deadline.</p>
     <div class="scout-tabs" role="tablist" aria-label="Gameweek">${d.lineups.map((l,i)=>`<button type="button" role="tab" aria-selected="${i===scoutGwIndex}" onclick="selectScoutGw(${i})">GW${l.gw}</button>`).join('')}</div>
     ${renderScoutPitch(lineup,step)}
@@ -1225,7 +1314,7 @@ function renderScoutIQ() {
     <p>${e(p.ppg)} points per gameweek · ${Math.round(p.consistency*100)}% with 4+ points · ${p.samples} completed gameweeks</p>
     <p class="scout-note">${e(p.role)} ${e(p.confidence)}</p>
     <p class="scout-note">${p.weeks.map(w=>`GW${w.gw}: ${fixtureText(w)}`).join('<br/>')}</p>
-    <details class="scout-information" name="scout-player-information"><summary><span class="information-icon" aria-hidden="true">i</span><span>Information</span></summary><p class="scout-note">${e(p.underlying)}</p></details></article>`).join('')}</div>
+    <details class="scout-information" name="scout-player-information"><summary><span class="information-icon" aria-hidden="true">i</span><span>Information</span></summary><p class="scout-note">${e(p.underlying)}</p></details>${feedbackControl("eye",p.id)}</article>`).join('')}</div>
     `;
 }
 

@@ -378,7 +378,13 @@ async def get_scout_plan(entry_id: int):
             captain_history["_samples"] = captain_history.get("_samples", 0) + 1
         result = await generate_scout(bootstrap, picks, fts, start,
                                       captain_history=captain_history, last_captain_id=latest)
-        return {"entry_id": entry_id, "source_gw": current, **public_scout_response(result)}
+        response = {"entry_id": entry_id, "source_gw": current, **public_scout_response(result)}
+        try:
+            from engine.scout_feedback import attach_suggestions
+            await asyncio.to_thread(attach_suggestions, response, bootstrap, entry_id)
+        except Exception:
+            response['feedback_notice'] = 'Feedback is temporarily unavailable. Your recommendations are unaffected.'
+        return response
     except HTTPException:
         raise
     except ValueError as exc:
@@ -636,3 +642,67 @@ async def publish_news_link(request: Request):
         raise HTTPException(status_code=400, detail='Check the title, BBC URL, expiry and saved revision. '+str(e))
     except Exception:
         raise HTTPException(status_code=503, detail='Save could not be confirmed. Reload the list before retrying.')
+
+
+@app.get('/api/scout/feedback/players/{player_id}')
+async def player_feedback_matches(player_id: int):
+    if player_id <= 0:
+        raise HTTPException(400, 'A valid player is required.')
+    from engine.scout import public_data
+    from engine.scout_feedback import register_many
+    from datetime import datetime, timezone, timedelta
+    bootstrap = await fpl.get_bootstrap()
+    player = next((p for p in bootstrap['elements'] if p['id'] == player_id), None)
+    if not player:
+        raise HTTPException(404, 'Player not found.')
+    history, fixtures = await asyncio.gather(public_data(f'element-summary/{player_id}/'), public_data('fixtures/'))
+    played = {h['fixture'] for h in history.get('history', []) if h.get('minutes', 0) > 0}
+    teams = {t['id']: t['name'] for t in bootstrap['teams']}
+    now = datetime.now(timezone.utc)
+    items = []
+    for fixture in sorted(fixtures, key=lambda f: f.get('kickoff_time') or '', reverse=True):
+        if fixture['id'] not in played or not fixture.get('finished') or not fixture.get('kickoff_time'):
+            continue
+        kickoff = datetime.fromisoformat(fixture['kickoff_time'].replace('Z', '+00:00'))
+        expiry = kickoff + timedelta(days=14)
+        if expiry <= now or kickoff > now:
+            continue
+        context = {'version': 1, 'player_id': player_id, 'fixture_id': fixture['id'], 'kickoff': fixture['kickoff_time'],
+                   'gw': fixture.get('event'), 'title': player['web_name'] + ' · ' + teams[fixture['team_h']] + ' vs ' + teams[fixture['team_a']]}
+        items.append(('eye', context, expiry.isoformat()))
+        if len(items) == 6:
+            break
+    ids = await asyncio.to_thread(register_many, items) if items else []
+    return {'items': [{'id': key, **item[1]} for key, item in zip(ids, items)]}
+
+
+@app.get('/api/scout/feedback/{target_id}')
+async def read_scout_feedback(target_id: str, request: Request):
+    from engine.scout_feedback import summary, voter_id
+    from fastapi.responses import JSONResponse
+    try:
+        voter = voter_id(request.headers.get('x-feedback-browser')) if request.headers.get('x-feedback-browser') else None
+        data = await asyncio.to_thread(summary, target_id, voter)
+        return JSONResponse(data, headers={'Cache-Control': 'no-store'})
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post('/api/scout/feedback/{target_id}')
+async def save_scout_feedback(target_id: str, request: Request):
+    import json
+    from engine.scout_feedback import vote
+    from fastapi.responses import JSONResponse
+    body = b''
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > 2048:
+            raise HTTPException(413, 'Feedback is too large.')
+    try:
+        payload = json.loads(body)
+        if not isinstance(payload, dict):
+            raise ValueError('Please choose your feedback before saving.')
+        result = await asyncio.to_thread(vote, target_id, request.headers.get('x-feedback-browser'), payload.get('ratings'))
+        return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(400, str(exc))
