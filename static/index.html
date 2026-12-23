@@ -506,6 +506,11 @@
 #leagueBar .league-loading { bottom:2px; }
 #status { margin-top:8px; margin-bottom:22px; line-height:1.6; }
 @media(max-width:640px) { #leagueBar { padding-top:16px; row-gap:14px; } }
+
+#helperPanel { position:relative; }
+#helperPanel > .h2h-close { position:absolute; top:14px; right:14px; }
+#helperPanel > div:first-of-type { padding-right:80px; }
+.scout-news[hidden] { display:none; }
 </style>
 </head>
 <body>
@@ -586,6 +591,7 @@
   </div>
 </div>
 <div class="helper-panel" id="helperPanel">
+    <button class="h2h-close" type="button" onclick="toggleHelper()" aria-label="Close rival predictor explanation">✕ Close</button>
     <div style="color: var(--text); font-weight: 600; margin-bottom: 4px;">
       How the v1 Rival Transfer Predictor scores moves
     </div>
@@ -675,7 +681,7 @@
   </div>
   <p class="scout-note">Your next five gameweeks, refreshed as results, minutes and fixtures change.</p>
   <div id="scoutStatus" role="status" aria-live="polite" class="scout-note"></div>
-  <section class="scout-news" aria-labelledby="scoutNewsHeading">
+  <section class="scout-news" aria-labelledby="scoutNewsHeading" hidden>
     <div class="scout-heading"><h3 id="scoutNewsHeading">News Centre</h3><button type="button" onclick="loadNewsCentre()">Refresh news</button></div>
     <p class="scout-note">Team news and press conferences from BBC Sport. Links open the BBC Sport website in a new tab.</p>
     <p id="scoutNewsStatus" role="status"></p><div id="scoutNewsItems" class="scout-grid"></div>
