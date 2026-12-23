@@ -22,6 +22,50 @@ app.add_middleware(
     allow_methods=["GET"],
     allow_headers=["*"],
 )
+def public_scout_response(value):
+    """Remove explanatory implementation details without mutating model output."""
+    if isinstance(value, list):
+        return [public_scout_response(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    output = {}
+    for key, item in value.items():
+        if key in ('method', 'scope'):
+            continue
+        if key == 'captaincy_basis':
+            if 'fallback' in str(item):
+                item = 'Predicted points are unavailable; these captain choices are provisional.'
+            elif 'Later-gameweek' in str(item):
+                item = 'Captain choices for later weeks are provisional. Check again before the deadline.'
+            else:
+                item = 'Captain choices are for the upcoming gameweek. Check availability before the deadline.'
+        output[key] = public_scout_response(item)
+    return output
+
+
+def public_server_error(status):
+    if status in (502, 504):
+        return 'We could not get the latest football data just now. Please wait a moment and try again.'
+    if status == 503:
+        return 'This feature is temporarily unavailable. Please try again shortly.'
+    return 'Something went wrong on our side. Please try again in a moment. If it keeps happening, use Contact me at the bottom of the page.'
+
+
+@app.exception_handler(HTTPException)
+async def friendly_http_error(request, exc):
+    from fastapi.responses import JSONResponse
+    detail = public_server_error(exc.status_code) if exc.status_code >= 500 else exc.detail
+    return JSONResponse(status_code=exc.status_code, content={'detail': detail}, headers=exc.headers)
+
+
+@app.exception_handler(Exception)
+async def friendly_unexpected_error(request, exc):
+    import logging
+    from fastapi.responses import JSONResponse
+    logging.getLogger(__name__).error('Unhandled request failure', exc_info=(type(exc), exc, exc.__traceback__))
+    return JSONResponse(status_code=500, content={'detail': public_server_error(500)})
+
+
 fpl = FPLAdapter()
 _PICKS_CACHE: OrderedDict[tuple[int, int], dict] = OrderedDict()
 _PICKS_CACHE_MAX = 2000
@@ -334,7 +378,7 @@ async def get_scout_plan(entry_id: int):
             captain_history["_samples"] = captain_history.get("_samples", 0) + 1
         result = await generate_scout(bootstrap, picks, fts, start,
                                       captain_history=captain_history, last_captain_id=latest)
-        return {"entry_id": entry_id, "source_gw": current, **result}
+        return {"entry_id": entry_id, "source_gw": current, **public_scout_response(result)}
     except HTTPException:
         raise
     except ValueError as exc:

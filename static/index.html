@@ -499,6 +499,13 @@
 .decision-hold { color:var(--green); }
 .decision-monitor { color:var(--amber); }
 .decision-sell { color:var(--rose); }
+
+/* Give the controls and loading feedback breathing room. */
+#leagueBar { padding:20px 0 12px; column-gap:14px; row-gap:18px; }
+#leagueBar .league-field { padding-bottom:34px; }
+#leagueBar .league-loading { bottom:2px; }
+#status { margin-top:8px; margin-bottom:22px; line-height:1.6; }
+@media(max-width:640px) { #leagueBar { padding-top:16px; row-gap:14px; } }
 </style>
 </head>
 <body>
@@ -861,6 +868,20 @@ function renderH2H() {
   </div>`;
 }
 
+function friendlyRequestError(error) {
+  return error instanceof TypeError ? 'We could not connect. Check your internet connection and try again.' : error.message;
+}
+async function readApiResponse(response) {
+  if(response.status>=500){
+    if(response.status===502 || response.status===504)throw Error('We could not get the latest football data just now. Please wait a moment and try again.');
+    if(response.status===503)throw Error('This feature is temporarily unavailable. Please try again shortly.');
+    throw Error('Something went wrong on our side. Please try again in a moment. If it keeps happening, use Contact me below.');
+  }
+  if(response.status===429)throw Error('There have been a lot of requests. Please wait a minute before trying again.');
+  let data;try{data=await response.json();}catch(_){throw Error('We could not read the latest update. Please refresh and try again.');}
+  if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'We could not complete that request. Check your selection and try again.');
+  return data;
+}
 let activeTeamId = null;
 let cachedData = null;
 let lastData = null;
@@ -936,8 +957,7 @@ function onLeagueChange(leagueId) {
 
       try {
         const res = await fetch(`/api/entries/${teamId}/leagues`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
+        const data = await readApiResponse(res);
         if (discoveryId !== discoveryRequestId) return;
 	
         if (!data.leagues.length) {
@@ -972,7 +992,7 @@ function onLeagueChange(leagueId) {
       } catch (err) {
         if (discoveryId !== discoveryRequestId) return;
         status.classList.add('error');
-        status.textContent = `Error finding leagues: ${err.message}. Check your selection and try again.`;
+        status.textContent = `${friendlyRequestError(err)}`;
       }
     }
 
@@ -996,8 +1016,7 @@ function onLeagueChange(leagueId) {
       try {
         const viewerQuery = activeTeamId ? `&viewer_entry_id=${encodeURIComponent(activeTeamId)}` : '';
         const res = await fetch(`/api/leagues/${leagueId}?target_gw=${targetGw}${viewerQuery}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
+        const data = await readApiResponse(res);
         // A slower request must never overwrite a newer gameweek or league.
         if (requestId !== leagueRequestId) return;
         if (Number(data.target_gw) !== targetGw || String(data.league_id) !== String(leagueId)) {
@@ -1014,7 +1033,7 @@ function onLeagueChange(leagueId) {
       } catch (err) {
         if (requestId !== leagueRequestId) return;
         status.classList.add('error');
-        status.textContent = `Error loading GW${targetGw}: ${err.message}. Try Refresh League.`;
+        status.textContent = `Gameweek ${targetGw} could not be loaded. ${friendlyRequestError(err)} Use Refresh League to retry.`;
       } finally {
         // Older requests must not hide the spinner for a newer fetch.
         if (requestId === leagueRequestId) setLeagueLoading(false);
@@ -1056,16 +1075,15 @@ async function loadScoutIQ() {
   loadNewsCentre();
   try {
     const response=await fetch(`/api/entries/${encodeURIComponent(entryId)}/scout`);
-    const data=await response.json();
+    const data=await readApiResponse(response);
     if (requestId!==scoutRequestId || entryId!==String(activeTeamId)) return;
-    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
     if (String(data.entry_id)!==entryId) throw new Error('Plan does not match the selected team.');
     scoutData=data; scoutGwIndex=0;
     status.textContent=`GW${data.start_gw}–GW${data.end_gw} · Based on your GW${data.source_gw} published squad · ${data.fts} free transfers · £${Number(data.bank).toFixed(1)}m bank`;
     renderScoutIQ();
   } catch(error) {
     if (requestId!==scoutRequestId) return;
-    scoutError=`Scout IQ unavailable: ${error.message}`;
+    scoutError=`Scout IQ could not load your plan. ${friendlyRequestError(error)}`;
     status.textContent=scoutError;
   } finally {
     if (requestId===scoutRequestId) {
@@ -1149,10 +1167,9 @@ async function loadNewsCentre(){
   document.getElementById('scoutNewsStatus').textContent=status.textContent;document.getElementById('scoutNewsItems').innerHTML='';
   try {
     const r=await fetch('/api/scout/news-links',{cache:'no-store'});
-    if(!r.ok)throw Error(`News links unavailable (HTTP ${r.status}).`);
-    const data=await r.json();if(request!==newsRequestId)return;
+    const data=await readApiResponse(r);if(request!==newsRequestId)return;
     renderNewsLinks(data.items||[]);
-  } catch(e){if(request===newsRequestId){holder.innerHTML='';status.textContent=e.message+' Use Refresh news to retry.';document.getElementById('scoutNewsStatus').textContent=status.textContent;document.getElementById('scoutNewsItems').innerHTML='';}}
+  } catch(e){if(request===newsRequestId){holder.innerHTML='';status.textContent=friendlyRequestError(e)+' Use Refresh news to retry.';document.getElementById('scoutNewsStatus').textContent=status.textContent;document.getElementById('scoutNewsItems').innerHTML='';}}
 }
 
 function reviewedSourceCards(items) {
@@ -1382,8 +1399,7 @@ async function loadSharedMembers(page) {
   document.getElementById('sharedPrevious').disabled=true;document.getElementById('sharedNext').disabled=true;
   try {
     const response=await fetch(`/api/leagues/${id}/members?page=${page}`,{cache:'no-store'});
-    const data=await response.json();if(request!==sharedMembersRequest)return;
-    if(!response.ok)throw Error(data.detail||'Could not load teams.');
+    const data=await readApiResponse(response);if(request!==sharedMembersRequest)return;
     if(String(data.league_id)!==id || data.page!==page)throw Error('League response did not match. Please retry.');
     sharedMembers=data.members||[];
     document.getElementById('sharedLeagueHeading').textContent=(data.league_name||'Mini-league')+' — which team is yours?';
@@ -1396,7 +1412,7 @@ async function loadSharedMembers(page) {
     }
     document.getElementById('sharedPrevious').disabled=page<=1;
     document.getElementById('sharedNext').disabled=!data.has_next;
-  } catch(e) {if(request===sharedMembersRequest){status.textContent=e.message+' Use Retry / refresh.';document.getElementById('sharedPrevious').disabled=page<=1;}}
+  } catch(e) {if(request===sharedMembersRequest){status.textContent=friendlyRequestError(e)+' Use Retry / refresh.';document.getElementById('sharedPrevious').disabled=page<=1;}}
 }
 async function selectSharedTeam(id) {
   ++sharedMembersRequest;
