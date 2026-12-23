@@ -463,3 +463,49 @@ async def get_shared_league_members(league_id: int, page: int = Query(default=1,
                             for r in table.get("results", [])]}
     except Exception:
         raise HTTPException(status_code=502, detail="Could not load this league. Check the link or try again.")
+
+
+@app.get("/api/scout/news-link")
+async def get_news_link():
+    from engine.scout_store import news_link
+    try:
+        return await asyncio.to_thread(news_link)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Team-news link is temporarily unavailable.")
+
+
+@app.post("/api/scout/news-link")
+async def update_news_link(request: Request):
+    _require_scout_publisher(request)
+    from engine.scout_store import save_news_link, Conflict, StoreUnavailable
+    from urllib.parse import urlsplit, urlunsplit
+    import json
+    try:
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > 4096:
+                raise HTTPException(status_code=413, detail="Link is too long.")
+        data = json.loads(body)
+        url = data['url']
+        if not isinstance(url, str) or len(url) > 2000:
+            raise ValueError('Enter a BBC Sport live-blog link.')
+        url = url.strip()
+        if url:
+            if any(ord(c) < 33 for c in url) or '\\' in url:
+                raise ValueError('Invalid link.')
+            parsed = urlsplit(url)
+            if (parsed.scheme != 'https' or parsed.hostname not in ('www.bbc.co.uk','bbc.co.uk','www.bbc.com','bbc.com')
+                    or parsed.username or parsed.password or parsed.port not in (None,443)
+                    or not parsed.path.startswith('/sport/football/live/') or not parsed.path.removeprefix('/sport/football/live/')):
+                raise ValueError('Use an HTTPS BBC Sport football live-blog link.')
+            url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, '', ''))
+        return await asyncio.to_thread(save_news_link, url, data['expected_revision'])
+    except HTTPException:
+        raise
+    except Conflict as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(status_code=400, detail="Enter a valid BBC Sport football live-blog URL, or use Remove link.")
+    except Exception:
+        raise HTTPException(status_code=503, detail="Save could not be confirmed. Reload the link before retrying.")
