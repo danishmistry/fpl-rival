@@ -480,6 +480,15 @@
   .h2h-title-group .th-help-btn { margin:2px 0 0; }
   #newsCentre > div:first-child { flex-wrap:wrap; }
 }
+
+/* News cards share a baseline without affecting expandable Scout cards. */
+#newsItems { align-items:stretch; gap:16px; }
+#newsItems > .scout-card { display:flex; flex-direction:column; gap:12px; padding:18px; }
+#newsItems > .scout-card h3 { margin:0; font-size:.95rem; line-height:1.5; }
+#newsItems > .scout-card .scout-note { margin:0 0 4px; font-size:.78rem; line-height:1.5; }
+#newsItems > .scout-card > a { margin-top:auto; padding-top:8px; font-size:.85rem; line-height:1.5; text-underline-offset:3px; }
+#newsItems > .scout-card > a:focus-visible { outline:2px solid var(--accent); outline-offset:4px; border-radius:2px; }
+@media(max-width:600px) { #newsItems { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
