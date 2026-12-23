@@ -103,10 +103,13 @@ let bbcRevision=0, bbcEditing=null, bbcBusy=false, bbcItems=[];
 function bbcControls(busy){bbcBusy=busy;for(const id of ['bbcSave','bbcNew','bbcReload'])$(id).disabled=busy;$('bbcRemove').disabled=busy||!bbcEditing;}
 function newBbcItem(){
   if(bbcBusy)return;bbcEditing=null;bbcRevision=0;$('bbcTitle').value='';$('bbcUrl').value='';
-  $('bbcExpires').value=localDate(new Date(Date.now()+7*86400000).toISOString());$('bbcEditHeading').textContent='Add news item';bbcControls(false);
+  $('bbcExpires').value=localDate(new Date(Date.now()+7*86400000).toISOString());$('bbcEditHeading').textContent='Add news item';$('bbcSave').textContent='Save item';bbcControls(false);
 }
 function editBbcItem(item){
-  if(bbcBusy)return;bbcEditing=item.id;bbcRevision=item.revision;$('bbcTitle').value=item.title;$('bbcUrl').value=item.url;$('bbcExpires').value=localDate(item.expires_at);$('bbcEditHeading').textContent='Edit news item';bbcControls(false);
+  if(bbcBusy)return;bbcEditing=item.id;bbcRevision=item.revision;$('bbcTitle').value=item.title;$('bbcUrl').value=item.url;$('bbcExpires').value=localDate(item.expires_at);$('bbcEditHeading').textContent='Editing: '+item.title;$('bbcSave').textContent='Save changes';bbcControls(false);
+  $('bbcStatus').textContent='Item loaded above. Edit the fields and choose Save changes, or choose Remove selected item.';
+  $('bbcEditHeading').scrollIntoView({behavior:'auto',block:'start'});
+  $('bbcTitle').focus({preventScroll:true});
 }
 function showBbcItems(){
   const holder=$('bbcItems');holder.innerHTML='';
