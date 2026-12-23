@@ -436,3 +436,30 @@ async def publish_scout_input(request: Request):
     except StoreUnavailable as e:raise HTTPException(status_code=503,detail=str(e))
     except (ValueError,KeyError,TypeError):raise HTTPException(status_code=400,detail="Check the source, player, dates, approval checkbox and revision before publishing.")
     except Exception:raise HTTPException(status_code=503,detail="Publishing could not be confirmed. Reload published inputs before retrying.")
+
+
+async def _shared_league_page(league_id: int, page: int):
+    """One public standings page per request; never crawl the whole league."""
+    import json
+    from urllib.request import Request as URLRequest, urlopen
+    def fetch():
+        url = f"https://fantasy.premierleague.com/api/leagues-classic/{league_id}/standings/?page_standings={page}"
+        with urlopen(URLRequest(url, headers={"User-Agent": "FPL-Rival-Engine/1.0"}), timeout=15) as response:
+            return json.load(response)
+    return await asyncio.to_thread(fetch)
+
+
+@app.get("/api/leagues/{league_id}/members")
+async def get_shared_league_members(league_id: int, page: int = Query(default=1, ge=1, le=1000000)):
+    if league_id < 1:
+        raise HTTPException(status_code=400, detail="Invalid league link.")
+    try:
+        data = await _shared_league_page(league_id, page)
+        table = data.get("standings", {})
+        return {"league_id": league_id, "league_name": data.get("league", {}).get("name", "Mini-league"),
+                "page": page, "has_next": bool(table.get("has_next")),
+                "members": [{"id": r["entry"], "team_name": r.get("entry_name", ""),
+                             "manager_name": r.get("player_name", ""), "rank": r.get("rank")}
+                            for r in table.get("results", [])]}
+    except Exception:
+        raise HTTPException(status_code=502, detail="Could not load this league. Check the link or try again.")

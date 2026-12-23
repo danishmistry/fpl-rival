@@ -462,7 +462,7 @@
 .information-icon { display:inline-flex; align-items:center; justify-content:center; width:17px; height:17px; border:1px solid currentColor; border-radius:50%; font-size:.7rem; font-weight:700; font-style:normal; line-height:1; }
 .scout-information[open] summary { margin-bottom:4px; }
 /* Compact controls and independent information cards. */
-.league-actions { display:flex; align-items:center; gap:10px; margin-top:16px; }
+.league-actions { display:flex; flex-wrap:wrap; max-width:100%; align-items:center; gap:10px; margin-top:16px; }
 .controls .league-actions > .toggle-pill, .controls .league-actions > button { display:inline-flex; align-items:center; justify-content:center; height:42px; min-height:42px; margin:0; box-sizing:border-box; line-height:1.2; white-space:nowrap; }
 @media(max-width:640px) { .league-actions { width:100%; flex-wrap:wrap; margin-top:0; } }
 .controls .toggle-pill input[type="checkbox"] { appearance:auto; width:16px; height:16px; min-width:16px; padding:0; margin:0; flex:0 0 16px; }
@@ -498,6 +498,15 @@
     </div>
   </header>
 
+  <section id="sharedLeaguePicker" class="scout-panel" hidden aria-labelledby="sharedLeagueHeading">
+    <h2 id="sharedLeagueHeading">Which team is yours?</h2>
+    <p class="scout-note">Choose your team from this league. No team ID or FPL login needed. This selection is not ownership verification.</p>
+    <p id="sharedLeagueStatus" role="status" aria-live="polite"></p>
+    <div id="sharedRemembered"></div>
+    <div id="sharedMembers" class="scout-grid"></div>
+    <div class="news-actions"><button id="sharedPrevious" type="button" onclick="loadSharedMembers(sharedPage-1)">Previous page</button><button id="sharedNext" type="button" onclick="loadSharedMembers(sharedPage+1)">Next page</button><button type="button" onclick="loadSharedMembers(sharedPage)">Retry / refresh</button></div>
+    <p class="scout-note">Not on this page? Use Next page to find teams further down the table.</p>
+  </section>
   <div class="controls" id="leagueBar" style="margin-bottom: 16px; display: none;">
     <label class="field league-field">
       Select Mini-League
@@ -523,6 +532,8 @@
       Scout IQ Pro
     </label>
     <button onclick="loadSelectedLeague()">Refresh League</button>
+    <button type="button" onclick="shareCurrentLeague()">Share league</button>
+    <button type="button" onclick="changeSharedTeam()">Change team</button>
     </div>
   </div>
 
@@ -586,6 +597,7 @@
       </div>
     </div>
   </div>  
+<p id="shareStatus" class="scout-note" role="status"></p><input id="shareLink" type="text" readonly hidden aria-label="Shareable league link" style="width:100%;margin-bottom:16px">
 <div class="status" id="status">Team ID is required to discover your leagues.</div>
 
   <div style="display:flex;gap:12px;align-items:center;margin:18px 0">
@@ -862,7 +874,7 @@ function onLeagueChange(leagueId) {
     loadLeague(leagueId);
   }
 }
-    async function findMyLeagues() {
+    async function findMyLeagues(preferredLeague = null) {
       const raw = document.getElementById('myTeamInput').value;
       const status = document.getElementById('status');
       const leagueBar = document.getElementById('leagueBar');
@@ -910,9 +922,17 @@ function onLeagueChange(leagueId) {
 
         select.innerHTML = sorted.map(l => {
           const tag = l.league_type === 'x' ? 'Mini-League' : 'Global';
-          return `<option value="${l.id}">${l.name} (${tag} • #${l.rank ?? '-'})</option>`;
+          return `<option value="${l.id}">${scoutEscape(l.name)} (${tag} • #${l.rank ?? '-'})</option>`;
         }).join('');
 
+        if (preferredLeague !== null) {
+          if (!data.leagues.some(l=>String(l.id)===String(preferredLeague))) {
+            throw new Error('That team is no longer in this league. Choose another team');
+          }
+          select.value=String(preferredLeague);
+        }
+        try { localStorage.setItem('fpl-rival-team:'+select.value, JSON.stringify({id:teamId,name:data.team_name})); } catch (_) {}
+        document.getElementById('sharedLeaguePicker').hidden=true;
         leagueBar.style.display = 'flex';
         document.getElementById('leagueTitle').textContent =
           `${data.team_name} (${data.manager_name}) • Pick a league below`;
@@ -921,7 +941,7 @@ function onLeagueChange(leagueId) {
       } catch (err) {
         if (discoveryId !== discoveryRequestId) return;
         status.classList.add('error');
-        status.textContent = `Error finding leagues: ${err.message}. Make sure "fastapi dev main.py" is running.`;
+        status.textContent = `Error finding leagues: ${err.message}. Check your selection and try again.`;
       }
     }
 
@@ -1205,6 +1225,77 @@ ${String(t.id) !== String(activeTeamId) ? `<button class="h2h-btn" type="button"
         `;
       }).join('');
     }
+
+// Shared links carry a league only, never the sender's selected team.
+let sharedLeagueId=null, sharedPage=1, sharedMembersRequest=0, sharedMembers=[];
+async function shareCurrentLeague() {
+  const id=document.getElementById('leagueSelect').value;
+  if(!/^\d+$/.test(id)) return;
+  const url=new URL('/',window.location.origin);url.searchParams.set('league',id);
+  const status=document.getElementById('shareStatus'), field=document.getElementById('shareLink');
+  field.value=url.href;field.hidden=false;
+  try {
+    if(navigator.share) {await navigator.share({title:'Find your team on FPL Rival',url:url.href});status.textContent='League link ready to share.';}
+    else {await navigator.clipboard.writeText(url.href);status.textContent='League link copied. Friends can open it and select their own team.';}
+  } catch(e) {status.textContent='Copy the league link below and send it to your friends.';field.focus();field.select();}
+}
+function changeSharedTeam() {
+  const id=document.getElementById('leagueSelect').value;
+  if(/^\d+$/.test(id)) openSharedLeague(id);
+}
+function openSharedLeague(id) {
+  sharedLeagueId=String(id);sharedPage=1;
+  ++discoveryRequestId;++leagueRequestId;++scoutRequestId;
+  activeTeamId=null;cachedData=lastData=scoutData=null;resetH2H();setLeagueLoading(false);
+  document.getElementById('tbody').innerHTML='';
+  document.getElementById('scoutPanel').hidden=true;
+  document.getElementById('leagueBar').style.display='none';
+  document.getElementById('sharedLeaguePicker').hidden=false;
+  const remembered=document.getElementById('sharedRemembered');remembered.innerHTML='';
+  try {
+    const saved=JSON.parse(localStorage.getItem('fpl-rival-team:'+id)||'null');
+    if(saved && /^\d+$/.test(String(saved.id))) {
+      const button=document.createElement('button');button.type='button';button.textContent='Continue as '+(saved.name||'your saved team');
+      button.onclick=()=>selectSharedTeam(saved.id);remembered.appendChild(button);
+    }
+  } catch (_) {}
+  loadSharedMembers(1);
+}
+async function loadSharedMembers(page) {
+  if(!sharedLeagueId || page<1)return;
+  const request=++sharedMembersRequest, id=sharedLeagueId;sharedPage=page;
+  const status=document.getElementById('sharedLeagueStatus');status.textContent='Loading teams…';
+  document.getElementById('sharedMembers').innerHTML='';
+  document.getElementById('sharedPrevious').disabled=true;document.getElementById('sharedNext').disabled=true;
+  try {
+    const response=await fetch(`/api/leagues/${id}/members?page=${page}`,{cache:'no-store'});
+    const data=await response.json();if(request!==sharedMembersRequest)return;
+    if(!response.ok)throw Error(data.detail||'Could not load teams.');
+    if(String(data.league_id)!==id || data.page!==page)throw Error('League response did not match. Please retry.');
+    sharedMembers=data.members||[];
+    document.getElementById('sharedLeagueHeading').textContent=(data.league_name||'Mini-league')+' — which team is yours?';
+    status.textContent=sharedMembers.length?`Page ${page} · Select your team below.`:'No teams found on this page.';
+    const holder=document.getElementById('sharedMembers');
+    for(const member of sharedMembers) {
+      const button=document.createElement('button');button.type='button';button.style.margin='0';button.style.textAlign='left';
+      button.textContent=`${member.rank ?? '–'}. ${member.team_name} — ${member.manager_name}`;
+      button.onclick=()=>selectSharedTeam(member.id);holder.appendChild(button);
+    }
+    document.getElementById('sharedPrevious').disabled=page<=1;
+    document.getElementById('sharedNext').disabled=!data.has_next;
+  } catch(e) {if(request===sharedMembersRequest){status.textContent=e.message+' Use Retry / refresh.';document.getElementById('sharedPrevious').disabled=page<=1;}}
+}
+async function selectSharedTeam(id) {
+  ++sharedMembersRequest;
+  document.getElementById('myTeamInput').value=String(id);
+  document.getElementById('sharedLeagueStatus').textContent='Opening your team…';
+  await findMyLeagues(sharedLeagueId);
+  if(document.getElementById('sharedLeaguePicker').hidden===false)document.getElementById('sharedLeagueStatus').textContent=document.getElementById('status').textContent;
+}
+if(typeof window!=='undefined' && window.addEventListener) window.addEventListener('DOMContentLoaded',()=>{
+  const id=new URLSearchParams(window.location.search).get('league');
+  if(id && /^[1-9]\d{0,9}$/.test(id))openSharedLeague(id);
+});
   </script>
   <footer class="site-footer">
     Unofficial tool. Uses public Fantasy Premier League data and is not affiliated with or endorsed by the Premier League.
