@@ -68,3 +68,29 @@ def save(item,expected):
             cursor=db.execute(f'UPDATE scout_reviewed_inputs SET payload={m},revision=revision+1 WHERE id={m} AND revision={m}',(payload,item['id'],expected))
         if cursor.rowcount!=1:raise Conflict('This item was changed elsewhere. Load the published version before retrying.')
     return {**item,'revision':expected+1}
+
+
+def news_link():
+    if not configured():
+        return {"url": "", "updated_at": None, "revision": 0}
+    with connection() as (db, _):
+        db.execute('CREATE TABLE IF NOT EXISTS scout_news_link (id INTEGER PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL)')
+        row = db.execute('SELECT payload,revision FROM scout_news_link WHERE id=1').fetchone()
+        return {**json.loads(row[0]), "revision": row[1]} if row else {"url": "", "updated_at": None, "revision": 0}
+
+
+def save_news_link(url, expected):
+    from datetime import datetime, timezone
+    if type(expected) is not int or expected < 0:
+        raise ValueError('Reload the current link before saving.')
+    item = {"url": url, "updated_at": datetime.now(timezone.utc).isoformat()}
+    payload = json.dumps(item)
+    with connection() as (db, m):
+        db.execute('CREATE TABLE IF NOT EXISTS scout_news_link (id INTEGER PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL)')
+        if expected == 0:
+            cursor = db.execute(f'INSERT INTO scout_news_link (id,payload,revision) VALUES (1,{m},1) ON CONFLICT(id) DO NOTHING', (payload,))
+        else:
+            cursor = db.execute(f'UPDATE scout_news_link SET payload={m},revision=revision+1 WHERE id=1 AND revision={m}', (payload, expected))
+        if cursor.rowcount != 1:
+            raise Conflict('The link changed elsewhere. Reload it before saving again.')
+    return {**item, "revision": expected + 1}
