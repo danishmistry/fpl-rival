@@ -656,10 +656,11 @@ async def player_feedback_matches(player_id: int):
     if not player:
         raise HTTPException(404, 'Player not found.')
     history, fixtures = await asyncio.gather(public_data(f'element-summary/{player_id}/'), public_data('fixtures/'))
-    played = {h['fixture'] for h in history.get('history', []) if h.get('minutes', 0) > 0}
+    played = {h['fixture']: h for h in history.get('history', []) if h.get('minutes', 0) > 0}
     teams = {t['id']: t['name'] for t in bootstrap['teams']}
     now = datetime.now(timezone.utc)
     items = []
+    opponents = []
     for fixture in sorted(fixtures, key=lambda f: f.get('kickoff_time') or '', reverse=True):
         if fixture['id'] not in played or not fixture.get('finished') or not fixture.get('kickoff_time'):
             continue
@@ -669,11 +670,15 @@ async def player_feedback_matches(player_id: int):
             continue
         context = {'version': 1, 'player_id': player_id, 'fixture_id': fixture['id'], 'kickoff': fixture['kickoff_time'],
                    'gw': fixture.get('event'), 'title': player['web_name'] + ' · ' + teams[fixture['team_h']] + ' vs ' + teams[fixture['team_a']]}
+        opponent_id = played[fixture['id']].get('opponent_team')
+        if opponent_id not in teams:
+            opponent_id = fixture['team_a'] if player.get('team') == fixture['team_h'] else fixture['team_h'] if player.get('team') == fixture['team_a'] else None
+        opponents.append(teams.get(opponent_id, teams[fixture['team_h']] + ' / ' + teams[fixture['team_a']]))
         items.append(('eye', context, expiry.isoformat()))
         if len(items) == 6:
             break
     ids = await asyncio.to_thread(register_many, items) if items else []
-    return {'items': [{'id': key, **item[1]} for key, item in zip(ids, items)]}
+    return {'items': [{'id': key, **item[1], 'opponent': opponent} for key, item, opponent in zip(ids, items, opponents)]}
 
 
 @app.get('/api/scout/feedback/{target_id}')
@@ -705,4 +710,16 @@ async def save_scout_feedback(target_id: str, request: Request):
         result = await asyncio.to_thread(vote, target_id, request.headers.get('x-feedback-browser'), payload.get('ratings'))
         return JSONResponse(result, headers={'Cache-Control': 'no-store'})
     except (ValueError, TypeError) as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get('/api/scout/feedback-review')
+async def review_scout_feedback(request: Request, kind: str = '', page: int = Query(1, ge=1)):
+    _require_scout_publisher(request)
+    from engine.scout_feedback import review_feedback
+    from fastapi.responses import JSONResponse
+    try:
+        result = await asyncio.to_thread(review_feedback, kind, page)
+        return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+    except ValueError as exc:
         raise HTTPException(400, str(exc))

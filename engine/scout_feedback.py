@@ -102,3 +102,27 @@ def vote(key, voter, ratings):
             raise ValueError('You have sent a lot of feedback. Please try again in ten minutes.')
         db.execute(f'INSERT INTO scout_feedback_votes (target_id,voter,payload,updated_at) VALUES ({m},{m},{m},{m}) ON CONFLICT(target_id,voter) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at', (key, voter, json.dumps(ratings), now.isoformat()))
         return _summary(db, m, key, voter)
+
+
+def review_feedback(kind='', page=1, page_size=50):
+    """Publisher-only latest response per browser/item, including closed items."""
+    if kind not in ('', 'eye', 'suggestion') or type(page) is not int or page < 1:
+        raise ValueError('Choose a valid feedback type and page.')
+    with connection() as (db, m):
+        tables(db)
+        where = f' WHERE t.kind={m}' if kind else ''
+        params = (kind,) if kind else ()
+        join = ' FROM scout_feedback_votes v JOIN scout_feedback_targets t ON t.id=v.target_id'
+        total = db.execute('SELECT COUNT(*)' + join + where, params).fetchone()[0]
+        pages = max(1, (total + page_size - 1) // page_size)
+        page = min(page, pages)
+        rows = db.execute('SELECT t.kind,t.payload,v.payload,v.updated_at,t.expires_at' + join + where +
+                          f' ORDER BY v.updated_at DESC,v.target_id,v.voter LIMIT {m} OFFSET {m}',
+                          params + (page_size, (page - 1) * page_size)).fetchall()
+        items = []
+        for category, context, ratings, updated, expiry in rows:
+            context = json.loads(context)
+            items.append({'kind': category, 'context': {k:v for k,v in context.items() if k in ('title','gw','kickoff','entry_id','category')},
+                          'ratings': json.loads(ratings), 'updated_at': updated,
+                          'closed': datetime.fromisoformat(expiry) <= datetime.now(timezone.utc)})
+        return {'items': items, 'total': total, 'page': page, 'pages': pages}

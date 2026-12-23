@@ -512,7 +512,15 @@
 #helperPanel > div:first-of-type { padding-right:80px; }
 .scout-news[hidden] { display:none; }
 .scout-feedback { border-top:1px solid var(--border); padding-top:12px; margin-top:12px; overflow-wrap:anywhere; }
-.scout-feedback summary { color:var(--accent,#38bdf8); cursor:pointer; padding:5px 0; }
+.scout-feedback summary { color:var(--accent,#38bdf8); cursor:pointer; padding:4px 0; font-size:.8rem; line-height:1.5; min-height:32px; display:flex; align-items:center; gap:7px; list-style:none; }
+.scout-feedback summary::-webkit-details-marker { display:none; }
+.scout-feedback summary::before { content:'▸'; font-size:.8rem; }
+.scout-feedback[open] summary::before { content:'▾'; }
+.scout-feedback summary:focus-visible { outline:2px solid var(--accent); outline-offset:4px; border-radius:3px; }
+.scout-squad-grid { align-items:stretch; }
+.scout-squad-card { display:flex; flex-direction:column; }
+.scout-card-actions { margin-top:auto; padding-top:8px; }
+.scout-card-actions .scout-feedback { margin-top:8px; padding-top:8px; }
 .scout-feedback label { display:block; margin:12px 0; }
 .scout-feedback select { display:block; width:100%; min-width:0; margin-top:6px; }
 .scout-feedback button { margin:8px 0; }
@@ -1220,7 +1228,7 @@ async function openScoutFeedback(panel) {
       const data=await feedbackRequest(`/api/scout/feedback/players/${panel.dataset.id}`);
       if (!panel.isConnected) return;
       if (!data.items.length) { body.textContent='No completed appearances in the past 14 days to rate.'; return; }
-      body.innerHTML=`<label>Which match did you watch?<select class="feedback-match" onchange="loadScoutFeedback(this.closest('details'),this.value)">${data.items.map(x=>`<option value="${scoutEscape(x.id)}">${scoutEscape(x.title)} · ${scoutEscape(x.kickoff.slice(0,10))}</option>`).join('')}</select></label><div class="feedback-vote"></div>`;
+      body.innerHTML=`<label>Which match did you watch?<select class="feedback-match" onchange="loadScoutFeedback(this.closest('details'),this.value)">${data.items.map(x=>`<option value="${scoutEscape(x.id)}">vs ${scoutEscape(x.opponent || x.title)}</option>`).join('')}</select></label><div class="feedback-vote"></div>`;
       await loadScoutFeedback(panel,data.items[0].id);
     } else {
       body.innerHTML='<div class="feedback-vote"></div>';
@@ -1236,8 +1244,8 @@ function feedbackForm(data) {
   const e=scoutEscape;
   const field=(name,title,choices)=>`<label>${title}<select name="${name}" required><option value="">Choose…</option>${choices.map(c=>`<option value="${c}" ${data.own?.[name]===c?'selected':''}>${e(feedbackLabels[c])}</option>`).join('')}</select></label>`;
   const counts=Object.entries(data.counts).filter(([field])=>field!=='reason').map(([field,values])=>`<p class="scout-note">${field==='performance'?'Performance':field==='involvement'?'Attacking involvement':'Suggestion'}: ${Object.entries(values).map(([label,n])=>`${e(feedbackLabels[label])}: ${n}`).join(' · ')}</p>`).join('');
-  return `<p><strong>${e(data.context.title)}</strong></p><p class="scout-note">${data.total} response${data.total===1?'':'s'} · Community opinions, not verified results.</p>${counts}
-    <p class="scout-note">Collected for feedback only. This does not change recommendations or predicted points. One saved response per browser; you can update yours.</p>
+  return `<p><strong>${e(data.context.title)}</strong>${data.context.kickoff?`<br/><span class="scout-note">${e(new Date(data.context.kickoff).toLocaleDateString("en-GB"))}</span>`:""}</p><p class="scout-note">${data.total} response${data.total===1?'':'s'} · Community opinions, not verified results.</p>${counts}
+    <p class="scout-note">Collected for feedback only. This does not change recommendations or predicted points. One saved response per browser.</p>
     ${data.closed?'<p>Feedback is now closed for this item.</p>':`<form onsubmit="saveScoutFeedback(event,this)">
     ${data.kind==='eye'?`<p>Only rate matches you watched. If you didn’t watch, leave this blank.</p>${field('performance','How did they play?',['poor','average','good'])}${field('involvement','How involved were they in attacks?',['quiet','some','lots'])}`:`<p>Does this move make sense before the gameweek? This is not a rating of how it turned out.</p>${field('verdict','What do you think?',['sensible','unsure','disagree'])}${field('reason','What influenced your answer?',['none','form','minutes','fixtures','budget','team_fit','other'])}`}
     <button type="submit">${data.own?'Update feedback':'Save feedback'}</button></form>`}<p class="feedback-status scout-note" role="status"></p>`;
@@ -1310,11 +1318,11 @@ function renderScoutIQ() {
     <p class="scout-note">${e(lineup.captaincy_basis || "")}</p>
     <p class="scout-note">Bench: reserve goalkeeper, then substitute priority. Check availability flags before each deadline.</p>
     <h3 style="margin-top:20px">Your squad: hold, sell or monitor</h3>
-    <div class="scout-grid">${step.players.map(p=>`<article class="scout-card"><h3>${e(p.name)} · <span class="${scoutDecisionClass(p.decision)}">${e(p.decision)}</span></h3>
+    <div class="scout-grid scout-squad-grid">${step.players.map(p=>`<article class="scout-card scout-squad-card"><h3>${e(p.name)} · <span class="${scoutDecisionClass(p.decision)}">${e(p.decision)}</span></h3>
     <p>${e(p.ppg)} points per gameweek · ${Math.round(p.consistency*100)}% with 4+ points · ${p.samples} completed gameweeks</p>
     <p class="scout-note">${e(p.role)} ${e(p.confidence)}</p>
     <p class="scout-note">${p.weeks.map(w=>`GW${w.gw}: ${fixtureText(w)}`).join('<br/>')}</p>
-    <details class="scout-information" name="scout-player-information"><summary><span class="information-icon" aria-hidden="true">i</span><span>Information</span></summary><p class="scout-note">${e(p.underlying)}</p></details>${feedbackControl("eye",p.id)}</article>`).join('')}</div>
+    <div class="scout-card-actions"><details class="scout-information" name="scout-player-information"><summary><span class="information-icon" aria-hidden="true">i</span><span>Information</span></summary><p class="scout-note">${e(p.underlying)}</p></details>${feedbackControl("eye",p.id)}</div></article>`).join('')}</div>
     `;
 }
 
