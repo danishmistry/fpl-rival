@@ -406,6 +406,7 @@ async def get_scout_review_data():
         import os
         document = await asyncio.to_thread(read_document)
         return {'sources': SOURCES, 'document': document,
+                'teams': [{'id': t['id'], 'name': t.get('name', t.get('short_name', '')), 'code': t.get('code')} for t in bootstrap.get('teams', [])],
                 'publishing_configured': configured() and len(os.environ.get('SCOUT_ADMIN_TOKEN',''))>=32,
                 'warnings': load_inputs(elements)['warnings'],
                 'next_gw': next((e['id'] for e in bootstrap.get('events',[]) if e.get('is_next')), None),
@@ -515,6 +516,21 @@ async def get_shared_league_members(league_id: int, page: int = Query(default=1,
         raise HTTPException(status_code=502, detail="Could not load this league. Check the link or try again.")
 
 
+def valid_bbc_sport_url(url):
+    from urllib.parse import urlsplit, unquote
+    if not isinstance(url, str) or len(url) > 2000 or any(ord(c) < 33 for c in url) or '\\' in url:
+        return False
+    try:
+        parsed = urlsplit(url)
+        path = unquote(parsed.path)
+        return (parsed.scheme == 'https' and parsed.hostname in ('bbc.co.uk','www.bbc.co.uk','bbc.com','www.bbc.com')
+                and not parsed.username and not parsed.password and parsed.port in (None,443)
+                and (path == '/sport' or path.startswith('/sport/'))
+                and '..' not in path.split('/') and '\\' not in path and not any(ord(c)<32 for c in path))
+    except ValueError:
+        return False
+
+
 @app.get("/api/scout/news-link")
 async def get_news_link():
     from engine.scout_store import news_link
@@ -539,17 +555,11 @@ async def update_news_link(request: Request):
         data = json.loads(body)
         url = data['url']
         if not isinstance(url, str) or len(url) > 2000:
-            raise ValueError('Enter a BBC Sport live-blog link.')
+            raise ValueError('Enter a BBC Sport link.')
         url = url.strip()
         if url:
-            if any(ord(c) < 33 for c in url) or '\\' in url:
-                raise ValueError('Invalid link.')
-            parsed = urlsplit(url)
-            if (parsed.scheme != 'https' or parsed.hostname not in ('www.bbc.co.uk','bbc.co.uk','www.bbc.com','bbc.com')
-                    or parsed.username or parsed.password or parsed.port not in (None,443)
-                    or not parsed.path.startswith('/sport/football/live/') or not parsed.path.removeprefix('/sport/football/live/')):
-                raise ValueError('Use an HTTPS BBC Sport football live-blog link.')
-            url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, '', ''))
+            if not valid_bbc_sport_url(url):
+                raise ValueError('Use an HTTPS BBC Sport link.')
         title = data.get('title', 'BBC Sport · Team news and press conferences')
         if not isinstance(title, str) or not title.strip() or len(title.strip()) > 180 or any(ord(c) < 32 for c in title):
             raise HTTPException(status_code=400, detail="Enter a title between 1 and 180 characters.")
@@ -559,7 +569,7 @@ async def update_news_link(request: Request):
     except Conflict as e:
         raise HTTPException(status_code=409, detail=str(e))
     except (ValueError, KeyError, TypeError):
-        raise HTTPException(status_code=400, detail="Enter a valid BBC Sport football live-blog URL, or use Remove link.")
+        raise HTTPException(status_code=400, detail="Enter a valid BBC Sport URL, or use Remove link.")
     except Exception:
         raise HTTPException(status_code=503, detail="Save could not be confirmed. Reload the link before retrying.")
 
@@ -620,19 +630,27 @@ async def publish_news_link(request: Request):
             if not isinstance(title, str) or not title.strip() or len(title.strip()) > 180 or any(ord(c)<32 for c in title):
                 raise ValueError('Enter a title between 1 and 180 characters.')
             if not isinstance(url, str) or len(url) > 2000:
-                raise ValueError('Enter a BBC Sport live-blog link.')
+                raise ValueError('Enter a BBC Sport link.')
             url = url.strip()
-            parsed = urlsplit(url)
-            if (any(ord(c)<33 for c in url) or '\\' in url or parsed.scheme != 'https'
-                or parsed.hostname not in ('bbc.co.uk','www.bbc.co.uk','bbc.com','www.bbc.com')
-                or parsed.username or parsed.password or parsed.port not in (None,443)
-                or not parsed.path.startswith('/sport/football/live/') or not parsed.path.removeprefix('/sport/football/live/')):
-                raise ValueError('Use an HTTPS BBC Sport football live-blog URL.')
+            if not valid_bbc_sport_url(url):
+                raise ValueError('Use an HTTPS BBC Sport URL.')
+            selected_team = old.get('team') if old else None
+            if 'team_id' in data:
+                team_id = data['team_id']
+                selected_team = None
+                if team_id is not None:
+                    if type(team_id) is not int or team_id <= 0:
+                        raise ValueError('Choose a team from the dropdown, or No specific team.')
+                    bootstrap = await fpl.get_bootstrap()
+                    team = next((t for t in bootstrap.get('teams', []) if t['id'] == team_id), None)
+                    if not team:
+                        raise ValueError('This team is unavailable. Reload the review page.')
+                    selected_team = {'id': team['id'], 'name': team['name'], 'code': team.get('code')}
             expiry = datetime.fromisoformat(str(data.get('expires_at', '')).replace('Z','+00:00'))
             if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
                 raise ValueError('Choose an expiry date and time in the future.')
             item = {'id': pid or str(uuid.uuid4()), 'title': title.strip(), 'url': url,
-                    'expires_at': expiry.astimezone(timezone.utc).isoformat(), 'active': True}
+                    'expires_at': expiry.astimezone(timezone.utc).isoformat(), 'active': True, 'team': selected_team}
         return await asyncio.to_thread(save_news_item, item, expected)
     except HTTPException:
         raise
