@@ -4,9 +4,14 @@ body{font:16px system-ui;background:#0c101c;color:#edf3fa;max-width:1050px;margi
 <h1>Scout IQ · Review workspace</h1>
 <p>Manage the BBC Sport link shown in the News Centre. The individual news-review tools are kept below for future use.</p>
 <section><h2>Publisher access</h2><label>Publisher key <input id="publisherKey" type="password" autocomplete="off" spellcheck="false" placeholder="Your SCOUT_ADMIN_TOKEN"></label><p class="muted">Required to publish or withdraw. The key is never saved in browser storage. Readers do not need it.</p><p id="publishConfig" role="status"></p><button id="reloadPublished" type="button">Reload published inputs</button></section>
-<section><h2>BBC Sport team-news link</h2><p>Paste the latest BBC Sport football live-blog link. Visitors will open it on BBC Sport; no articles are imported. Updating this link does not change Scout IQ recommendations.</p>
-<label>BBC Sport live-blog URL<input id="bbcUrl" type="url" maxlength="2000" placeholder="https://www.bbc.co.uk/sport/football/live/…"></label>
-<button id="bbcSave" type="button" disabled>Save link</button><button id="bbcRemove" type="button" disabled>Remove link</button><button id="bbcReload" type="button">Reload current link</button><p id="bbcStatus" role="status" aria-live="polite">Loading link…</p></section>
+<section><h2>BBC Sport news links</h2><p>Add a link to a whole live blog or a specific update. Visitors open BBC Sport in a new tab. Each item disappears from the News Centre at its expiry time; it does not affect Scout IQ recommendations.</p>
+<h3 id="bbcEditHeading">Add news item</h3>
+<label>Title<input id="bbcTitle" type="text" maxlength="180" placeholder="Villa team news — 23 December"></label>
+<label>BBC Sport share URL<input id="bbcUrl" type="url" maxlength="2000" placeholder="Paste the complete share link, including any # or ? section"></label>
+<label>Expires (your local date and time)<input id="bbcExpires" type="datetime-local" required></label>
+<button id="bbcSave" type="button">Save item</button><button id="bbcNew" type="button">New item</button><button id="bbcRemove" type="button" disabled>Remove selected item</button><button id="bbcReload" type="button">Load / reload saved items</button>
+<p id="bbcStatus" role="status" aria-live="polite">Enter your publisher key, then load your saved items or add a new one.</p><div id="bbcItems"></div>
+<p class="muted">Expired items remain here so you can edit or remove them. Any previous single link is retained with an initial seven-day expiry; edit it to choose a different date.</p></section>
 <details id="legacyReview"><summary>Advanced: individual news review tools (hidden from the News Centre)</summary><p class="muted">Existing approved items still affect Scout IQ until they expire or are withdrawn. Draft checks run only when you click Check for new drafts.</p>
 <p class="muted">Read or listen to the original source. Write a short paraphrase, not a full transcript. A player being mentioned is not necessarily a recommendation. Keep conditions such as “if fit” explicit. News is scoped to gameweeks and expires within 14 days of publication.</p>
 <p id="status" role="status">Loading current player roster…</p>
@@ -94,25 +99,49 @@ $('resetDismissed').onclick=()=>{dismissed.clear();localStorage.setItem(KEY+'-di
 
 (async()=>{try{const r=await fetch('/api/scout/review-data',{cache:'no-store'});if(!r.ok)throw Error('Could not load review data.');meta=await r.json();$('publishConfig').textContent=meta.publishing_configured?'Direct publishing is configured.':'Direct publishing is not configured yet. Draft review is available; see the setup guide for database and publisher-key settings.';$('source').innerHTML=meta.sources.map(s=>`<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('');$('player').innerHTML='<option value="">Select a player…</option>'+[...meta.players].sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<option value="${p.id}">${esc(p.name)} · ${esc(p.team)} · #${p.id}</option>`).join('');let stored=localStorage.getItem(KEY);try{items=readDoc(stored?JSON.parse(stored):meta.document);}catch(e){items=[];message('Stored file invalid. Import a valid file or load the deployed version.');}for(const id of ['fields','loadPublished','export','import','fetchNews'])$(id).disabled=false;reset();render();message('Ready. Drafts stay local; Approve & publish sends a reviewed item to the website.'+(meta.warnings?.length?' '+meta.warnings.join(' '):''));}catch(e){message(e.message+' Reload to retry.');}})();
 
-let bbcRevision=null, bbcBusy=false;
-async function reloadBbcLink(){
+let bbcRevision=0, bbcEditing=null, bbcBusy=false, bbcItems=[];
+function bbcControls(busy){bbcBusy=busy;for(const id of ['bbcSave','bbcNew','bbcReload'])$(id).disabled=busy;$('bbcRemove').disabled=busy||!bbcEditing;}
+function newBbcItem(){
+  if(bbcBusy)return;bbcEditing=null;bbcRevision=0;$('bbcTitle').value='';$('bbcUrl').value='';
+  $('bbcExpires').value=localDate(new Date(Date.now()+7*86400000).toISOString());$('bbcEditHeading').textContent='Add news item';bbcControls(false);
+}
+function editBbcItem(item){
+  if(bbcBusy)return;bbcEditing=item.id;bbcRevision=item.revision;$('bbcTitle').value=item.title;$('bbcUrl').value=item.url;$('bbcExpires').value=localDate(item.expires_at);$('bbcEditHeading').textContent='Edit news item';bbcControls(false);
+}
+function showBbcItems(){
+  const holder=$('bbcItems');holder.innerHTML='';
+  for(const item of bbcItems.filter(i=>i.active)){
+    const row=document.createElement('article');row.className='item';
+    const title=document.createElement('strong');title.textContent=item.title;
+    const note=document.createElement('p');note.textContent=(Date.parse(item.expires_at)<=Date.now()?'Expired':'Expires')+' · '+new Date(item.expires_at).toLocaleString();
+    const button=document.createElement('button');button.type='button';button.textContent='Edit / remove';button.disabled=bbcBusy;button.onclick=()=>editBbcItem(item);
+    row.appendChild(title);row.appendChild(note);row.appendChild(button);holder.appendChild(row);
+  }
+}
+async function reloadBbcLink(successMessage=''){
   if(bbcBusy)return;
-  bbcBusy=true;$('bbcSave').disabled=$('bbcRemove').disabled=$('bbcReload').disabled=true;
-  try {const r=await fetch('/api/scout/news-link',{cache:'no-store'}),d=await r.json();if(!r.ok)throw Error(d.detail||'Could not load link.');bbcRevision=d.revision;$('bbcUrl').value=d.url||'';$('bbcStatus').textContent=d.url?'Current link loaded. Edit it and save to replace it.':'No link published yet.';}
-  catch(e){bbcRevision=null;$('bbcStatus').textContent=e.message+' Use Reload current link to retry.';}
-  finally{bbcBusy=false;$('bbcReload').disabled=false;$('bbcSave').disabled=$('bbcRemove').disabled=bbcRevision===null;}
+  const key=$('publisherKey').value.trim();if(!key){$('bbcStatus').textContent='Enter your publisher key above first.';return;}
+  bbcControls(true);
+  try{const r=await fetch('/api/scout/news-links/manage',{cache:'no-store',headers:{Authorization:'Bearer '+key}});if(!r.ok)throw Error(`Could not load items (HTTP ${r.status}).`);const d=await r.json();bbcItems=d.items||[];$('bbcStatus').textContent=successMessage||'Saved items loaded. Choose one to edit, or add a new item.';}
+  catch(e){$('bbcStatus').textContent=e.message+' Try loading the list again.';}
+  finally{bbcControls(false);showBbcItems();}
 }
 async function saveBbcLink(remove=false){
-  if(bbcBusy||bbcRevision===null)return;
-  const key=$('publisherKey').value.trim(),url=remove?'':$('bbcUrl').value.trim();
-  if(!key){$('bbcStatus').textContent='Enter your publisher key above first.';return;}
-  if(!remove&&!url){$('bbcStatus').textContent='Paste a BBC Sport live-blog link first.';return;}
-  if(remove&&!confirm('Remove the BBC link from the News Centre?'))return;
-  bbcBusy=true;$('bbcSave').disabled=$('bbcRemove').disabled=$('bbcReload').disabled=true;$('bbcStatus').textContent='Saving…';
-  try {const r=await fetch('/api/scout/news-link',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},body:JSON.stringify({url,expected_revision:bbcRevision})});const d=await r.json();if(!r.ok)throw Error(d.detail||'Save failed.');if(!Number.isInteger(d.revision)||d.revision<=bbcRevision)throw Error('Save was not confirmed.');bbcRevision=d.revision;$('bbcUrl').value=d.url;$('bbcStatus').textContent=remove?'Link removed.':'Saved. Visitors can now open the link from the News Centre.';}
-  catch(e){bbcRevision=null;$('bbcStatus').textContent=e.message+' Reload the current link before retrying.';}
-  finally{bbcBusy=false;$('bbcReload').disabled=false;$('bbcSave').disabled=$('bbcRemove').disabled=bbcRevision===null;}
+  if(bbcBusy)return;
+  const key=$('publisherKey').value.trim();if(!key){$('bbcStatus').textContent='Enter your publisher key above first.';return;}
+  const payload={expected_revision:bbcRevision};if(bbcEditing)payload.id=bbcEditing;
+  if(remove){if(!bbcEditing||!confirm('Remove this item from the News Centre?'))return;payload.remove=true;}
+  else{
+    payload.title=$('bbcTitle').value.trim();payload.url=$('bbcUrl').value.trim();const expiry=new Date($('bbcExpires').value);
+    if(!payload.title||!payload.url||!Number.isFinite(expiry.getTime())||expiry.getTime()<=Date.now()){$('bbcStatus').textContent='Enter a title, BBC link and a future expiry date/time.';return;}
+    payload.expires_at=expiry.toISOString();
+  }
+  bbcControls(true);$('bbcStatus').textContent='Saving…';let saved=false;
+  try{const r=await fetch('/api/scout/news-links',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(payload)});let d;try{d=await r.json();}catch(_){throw Error('Server response could not be read.');}if(!r.ok)throw Error(d.detail||'Save failed.');if(!d.id||!Number.isInteger(d.revision))throw Error('Save not confirmed.');saved=true;}
+  catch(e){$('bbcStatus').textContent=e.message+' Reload the list and select the saved item before retrying.';}
+  finally{bbcControls(false);}
+  if(saved){newBbcItem();await reloadBbcLink(remove?'Item removed.':'Saved. This item will disappear automatically at its expiry time.');}
 }
-$('bbcSave').onclick=()=>saveBbcLink();$('bbcRemove').onclick=()=>saveBbcLink(true);$('bbcReload').onclick=reloadBbcLink;
-reloadBbcLink();
+$('bbcSave').onclick=()=>saveBbcLink();$('bbcRemove').onclick=()=>saveBbcLink(true);$('bbcReload').onclick=()=>reloadBbcLink();$('bbcNew').onclick=newBbcItem;
+newBbcItem();
 </script></body></html>

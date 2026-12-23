@@ -79,11 +79,11 @@ def news_link():
         return {**json.loads(row[0]), "revision": row[1]} if row else {"url": "", "updated_at": None, "revision": 0}
 
 
-def save_news_link(url, expected):
+def save_news_link(url, expected, title="BBC Sport · Team news and press conferences"):
     from datetime import datetime, timezone
     if type(expected) is not int or expected < 0:
         raise ValueError('Reload the current link before saving.')
-    item = {"url": url, "updated_at": datetime.now(timezone.utc).isoformat()}
+    item = {"url": url, "title": title, "updated_at": datetime.now(timezone.utc).isoformat()}
     payload = json.dumps(item)
     with connection() as (db, m):
         db.execute('CREATE TABLE IF NOT EXISTS scout_news_link (id INTEGER PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL)')
@@ -94,3 +94,45 @@ def save_news_link(url, expected):
         if cursor.rowcount != 1:
             raise Conflict('The link changed elsewhere. Reload it before saving again.')
     return {**item, "revision": expected + 1}
+
+
+def _news_links_table(db, mark):
+    """Import the old single link once; retain removed rows to prevent resurrection."""
+    from datetime import datetime, timezone, timedelta
+    db.execute('CREATE TABLE IF NOT EXISTS scout_news_links (id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL)')
+    db.execute('CREATE TABLE IF NOT EXISTS scout_news_link (id INTEGER PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL)')
+    old = db.execute('SELECT payload FROM scout_news_link WHERE id=1').fetchone()
+    if old:
+        data = json.loads(old[0])
+        item = {**data, 'id': 'legacy-link', 'title': data.get('title') or 'BBC Sport team news',
+                'active': bool(data.get('url')), 'expires_at': (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()}
+        db.execute(f'INSERT INTO scout_news_links (id,payload,revision) VALUES ({mark},{mark},1) ON CONFLICT(id) DO NOTHING', ('legacy-link', json.dumps(item)))
+
+
+def news_links(include_inactive=False, now=None):
+    from datetime import datetime, timezone
+    if not configured():
+        return []
+    now = now or datetime.now(timezone.utc)
+    with connection() as (db, m):
+        _news_links_table(db, m)
+        items = [{**json.loads(payload), 'revision': revision} for payload, revision in db.execute('SELECT payload,revision FROM scout_news_links').fetchall()]
+    if not include_inactive:
+        items = [i for i in items if i.get('active') and datetime.fromisoformat(i['expires_at']) > now]
+    return sorted(items, key=lambda i: i.get('updated_at') or '', reverse=True)
+
+
+def save_news_item(item, expected):
+    from datetime import datetime, timezone
+    if type(expected) is not int or expected < 0:
+        raise ValueError('Reload news items before saving.')
+    item = {**item, 'updated_at': datetime.now(timezone.utc).isoformat()}
+    with connection() as (db, m):
+        _news_links_table(db, m)
+        if expected == 0:
+            cursor = db.execute(f'INSERT INTO scout_news_links (id,payload,revision) VALUES ({m},{m},1) ON CONFLICT(id) DO NOTHING', (item['id'], json.dumps(item)))
+        else:
+            cursor = db.execute(f'UPDATE scout_news_links SET payload={m},revision=revision+1 WHERE id={m} AND revision={m}', (json.dumps(item), item['id'], expected))
+        if cursor.rowcount != 1:
+            raise Conflict('This news item changed elsewhere. Reload the list before editing again.')
+    return {**item, 'revision': expected + 1}

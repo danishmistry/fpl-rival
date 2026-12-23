@@ -500,7 +500,10 @@ async def update_news_link(request: Request):
                     or not parsed.path.startswith('/sport/football/live/') or not parsed.path.removeprefix('/sport/football/live/')):
                 raise ValueError('Use an HTTPS BBC Sport football live-blog link.')
             url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, '', ''))
-        return await asyncio.to_thread(save_news_link, url, data['expected_revision'])
+        title = data.get('title', 'BBC Sport · Team news and press conferences')
+        if not isinstance(title, str) or not title.strip() or len(title.strip()) > 180 or any(ord(c) < 32 for c in title):
+            raise HTTPException(status_code=400, detail="Enter a title between 1 and 180 characters.")
+        return await asyncio.to_thread(save_news_link, url, data['expected_revision'], title.strip())
     except HTTPException:
         raise
     except Conflict as e:
@@ -509,3 +512,83 @@ async def update_news_link(request: Request):
         raise HTTPException(status_code=400, detail="Enter a valid BBC Sport football live-blog URL, or use Remove link.")
     except Exception:
         raise HTTPException(status_code=503, detail="Save could not be confirmed. Reload the link before retrying.")
+
+
+@app.get('/api/scout/news-links')
+async def get_news_links():
+    from engine.scout_store import news_links
+    from fastapi.responses import JSONResponse
+    try:
+        return JSONResponse({'items': await asyncio.to_thread(news_links)}, headers={'Cache-Control': 'no-store'})
+    except Exception:
+        raise HTTPException(status_code=503, detail='News links are temporarily unavailable.')
+
+
+@app.get('/api/scout/news-links/manage')
+async def manage_news_links(request: Request):
+    _require_scout_publisher(request)
+    from engine.scout_store import news_links
+    from fastapi.responses import JSONResponse
+    try:
+        return JSONResponse({'items': await asyncio.to_thread(news_links, True)}, headers={'Cache-Control': 'no-store'})
+    except Exception:
+        raise HTTPException(status_code=503, detail='News links could not be loaded.')
+
+
+@app.post('/api/scout/news-links')
+async def publish_news_link(request: Request):
+    _require_scout_publisher(request)
+    from engine.scout_store import save_news_item, news_links, Conflict
+    from datetime import datetime, timezone
+    from urllib.parse import urlsplit
+    import json, uuid
+    try:
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > 6000:
+                raise HTTPException(status_code=413, detail='News item is too large.')
+        data = json.loads(body)
+        expected = data['expected_revision']
+        if type(expected) is not int or expected < 0:
+            raise ValueError('Invalid revision. Reload news items.')
+        pid = data.get('id')
+        old = None
+        if expected:
+            old = next((i for i in await asyncio.to_thread(news_links, True) if i['id'] == pid), None)
+            if old is None:
+                raise ValueError('News item not found. Reload the list.')
+        elif pid is not None:
+            raise ValueError('New items must not have an ID.')
+        if data.get('remove') is True:
+            if not old:
+                raise ValueError('Select a saved item to remove.')
+            item = {**old, 'active': False}
+            item.pop('revision', None)
+        else:
+            title, url = data.get('title'), data.get('url')
+            if not isinstance(title, str) or not title.strip() or len(title.strip()) > 180 or any(ord(c)<32 for c in title):
+                raise ValueError('Enter a title between 1 and 180 characters.')
+            if not isinstance(url, str) or len(url) > 2000:
+                raise ValueError('Enter a BBC Sport live-blog link.')
+            url = url.strip()
+            parsed = urlsplit(url)
+            if (any(ord(c)<33 for c in url) or '\\' in url or parsed.scheme != 'https'
+                or parsed.hostname not in ('bbc.co.uk','www.bbc.co.uk','bbc.com','www.bbc.com')
+                or parsed.username or parsed.password or parsed.port not in (None,443)
+                or not parsed.path.startswith('/sport/football/live/') or not parsed.path.removeprefix('/sport/football/live/')):
+                raise ValueError('Use an HTTPS BBC Sport football live-blog URL.')
+            expiry = datetime.fromisoformat(str(data.get('expires_at', '')).replace('Z','+00:00'))
+            if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
+                raise ValueError('Choose an expiry date and time in the future.')
+            item = {'id': pid or str(uuid.uuid4()), 'title': title.strip(), 'url': url,
+                    'expires_at': expiry.astimezone(timezone.utc).isoformat(), 'active': True}
+        return await asyncio.to_thread(save_news_item, item, expected)
+    except HTTPException:
+        raise
+    except Conflict as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except (ValueError, KeyError, TypeError) as e:
+        raise HTTPException(status_code=400, detail='Check the title, BBC URL, expiry and saved revision. '+str(e))
+    except Exception:
+        raise HTTPException(status_code=503, detail='Save could not be confirmed. Reload the list before retrying.')

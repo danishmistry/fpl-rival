@@ -1078,22 +1078,35 @@ function renderScoutPitch(lineup, step) {
 let newsRequestId=0;
 function closeNewsCentre(){document.getElementById('newsCentre').hidden=true;const button=document.getElementById('newsCentreButton');button.setAttribute('aria-expanded','false');button.focus();}
 function toggleNewsCentre(){const panel=document.getElementById('newsCentre');panel.hidden=!panel.hidden;document.getElementById('newsCentreButton').setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden)loadNewsCentre();}
+let newsExpiryTimer=null;
+function renderNewsLinks(items){
+  if(newsExpiryTimer!==null && typeof window!=='undefined')window.clearTimeout(newsExpiryTimer);
+  const holder=document.getElementById('newsItems'), status=document.getElementById('newsStatus');holder.innerHTML='';
+  const active=items.filter(i=>i.active!==false && Date.parse(i.expires_at)>Date.now());
+  for(const item of active){
+    const url=new URL(item.url);
+    if(url.protocol!=='https:' || !['bbc.co.uk','www.bbc.co.uk','bbc.com','www.bbc.com'].includes(url.hostname) || url.username || url.password || !url.pathname.startsWith('/sport/football/live/'))continue;
+    const card=document.createElement('article');card.className='scout-card';
+    const heading=document.createElement('h3');heading.textContent=item.title||'BBC Sport team news';
+    const link=document.createElement('a');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Read update on BBC Sport ↗';link.style.color='var(--accent)';
+    const note=document.createElement('p');note.className='scout-note';note.textContent='External coverage published by BBC Sport.';
+    card.appendChild(heading);card.appendChild(note);card.appendChild(link);holder.appendChild(card);
+  }
+  status.textContent=active.length?`${active.length} team-news link${active.length===1?'':'s'}.`:'No current team-news links. Check back before the next deadline.';
+  if(active.length && typeof window!=='undefined' && window.setTimeout){
+    const delay=Math.max(50,Math.min(2147483647,Math.min(...active.map(i=>Date.parse(i.expires_at)))-Date.now()+50));
+    newsExpiryTimer=window.setTimeout(()=>renderNewsLinks(items),delay);
+  }
+}
 async function loadNewsCentre(){
   const request=++newsRequestId, status=document.getElementById('newsStatus'), holder=document.getElementById('newsItems');
-  status.textContent='Loading team-news link…';holder.innerHTML='';
+  if(newsExpiryTimer!==null && typeof window!=='undefined')window.clearTimeout(newsExpiryTimer);
+  status.textContent='Loading team-news links…';holder.innerHTML='';
   try {
-    const r=await fetch('/api/scout/news-link',{cache:'no-store'}), data=await r.json();
-    if(request!==newsRequestId)return;
-    if(!r.ok)throw Error(data.detail||'Link unavailable.');
-    if(!data.url){status.textContent='No team-news blog has been linked yet. Check back before the next deadline.';return;}
-    const url=new URL(data.url);
-    if(url.protocol!=='https:' || !['bbc.co.uk','www.bbc.co.uk','bbc.com','www.bbc.com'].includes(url.hostname) || url.username || url.password || !url.pathname.startsWith('/sport/football/live/'))throw Error('Team-news link is invalid.');
-    const card=document.createElement('article');card.className='scout-card';
-    const heading=document.createElement('h3');heading.textContent='BBC Sport · Team news and press conferences';
-    const link=document.createElement('a');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Read updates on BBC Sport ↗';link.style.color='var(--accent)';
-    const note=document.createElement('p');note.className='scout-note';note.textContent='External coverage published by BBC Sport. Check the date on the blog for the latest updates.';
-    card.appendChild(heading);card.appendChild(note);card.appendChild(link);holder.appendChild(card);
-    status.textContent=data.updated_at?'Link updated '+new Date(data.updated_at).toLocaleString()+'.':'';
+    const r=await fetch('/api/scout/news-links',{cache:'no-store'});
+    if(!r.ok)throw Error(`News links unavailable (HTTP ${r.status}).`);
+    const data=await r.json();if(request!==newsRequestId)return;
+    renderNewsLinks(data.items||[]);
   } catch(e){if(request===newsRequestId){holder.innerHTML='';status.textContent=e.message+' Use Refresh news to retry.';}}
 }
 
