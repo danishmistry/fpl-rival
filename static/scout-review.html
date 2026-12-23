@@ -154,7 +154,7 @@ async function saveBbcLink(remove=false){
 $('bbcSave').onclick=()=>saveBbcLink();$('bbcRemove').onclick=()=>saveBbcLink(true);$('bbcReload').onclick=()=>reloadBbcLink();$('bbcNew').onclick=newBbcItem;
 newBbcItem();
 let feedbackReviewPage=1, feedbackReviewPages=1, feedbackReviewRequest=0, feedbackReviewBusy=false;
-const feedbackReviewLabels={poor:'Poor',average:'Average',good:'Good',quiet:'Quiet',some:'Some involvement',lots:'Lots of involvement',sensible:'Looks sensible',unsure:'Not sure',disagree:'Wouldn’t make this move',none:'No particular reason',form:'Recent performances',minutes:'Playing time',fixtures:'Fixtures',budget:'Cost / selling price',team_fit:'Doesn’t suit my team',other:'Other'};
+const feedbackReviewLabels={poor:'Poor',average:'Average',good:'Good',quiet:'Quiet',some:'Some involvement',lots:'Lots of involvement',overall:'Overall play',injury:'Injury',sending_off:'Sending-off',mistake:'Costly mistake',sensible:'Looks sensible',unsure:'Not sure',disagree:'Wouldn’t make this move',none:'No particular reason',form:'Recent performances',minutes:'Playing time',fixtures:'Fixtures',budget:'Cost / selling price',team_fit:'Doesn’t suit my team',other:'Other'};
 function feedbackReviewControls() {
   $('feedbackPrevious').disabled=feedbackReviewBusy||feedbackReviewPage<=1;
   $('feedbackNext').disabled=feedbackReviewBusy||feedbackReviewPage>=feedbackReviewPages;
@@ -166,7 +166,7 @@ function renderFeedbackReview(data) {
   $('feedbackResponses').innerHTML=data.items.map(item=>`<article class="item feedback-response"><strong>${esc(item.context.title)}</strong>
     <p class="muted">${item.kind==='eye'?'Match feedback':'Transfer suggestion'}${item.context.gw?` · Gameweek ${esc(item.context.gw)}`:''}${item.context.entry_id?` · Team ID ${esc(item.context.entry_id)}`:''}${item.context.category==='alternatives'?' · Other option':''}</p>
     ${item.context.kickoff?`<p class="muted">Match: ${esc(date(item.context.kickoff))}</p>`:''}
-    <p>${item.kind==='eye'?`Performance: <strong>${answer(item.ratings.performance)}</strong><br/>Attacking involvement: <strong>${answer(item.ratings.involvement)}</strong>`:`Opinion: <strong>${answer(item.ratings.verdict)}</strong><br/>Reason: ${answer(item.ratings.reason)}`}</p>
+    <p>${item.kind==='eye'?`Performance: <strong>${answer(item.ratings.performance)}</strong><br/>${item.ratings.factor?`Main reason: <strong>${answer(item.ratings.factor)}</strong>`:`Earlier question — attacking involvement: <strong>${answer(item.ratings.involvement)}</strong>`}`:`Opinion: <strong>${answer(item.ratings.verdict)}</strong><br/>Reason: ${answer(item.ratings.reason)}`}</p>
     <p class="muted">Last saved: ${esc(date(item.updated_at))} · ${item.closed?'Voting closed':'Voting open'}</p></article>`).join('');
 }
 async function loadFeedbackReview(page=1) {

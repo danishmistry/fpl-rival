@@ -6,7 +6,7 @@ from uuid import UUID
 from engine.scout_store import connection
 
 OPTIONS = {
-    'eye': {'performance': ['poor', 'average', 'good'], 'involvement': ['quiet', 'some', 'lots']},
+    'eye': {'performance': ['poor', 'average', 'good'], 'factor': ['overall', 'minutes', 'injury', 'sending_off', 'mistake', 'other']},
     'suggestion': {'verdict': ['sensible', 'unsure', 'disagree'],
                    'reason': ['none', 'form', 'minutes', 'fixtures', 'budget', 'team_fit', 'other']},
 }
@@ -71,7 +71,8 @@ def _summary(db, m, key, voter=None):
         vote = json.loads(value)
         total += 1
         for field in counts:
-            counts[field][vote[field]] += 1
+            if vote.get(field) in counts[field]:
+                counts[field][vote[field]] += 1
         if who == voter:
             own = vote
     # No browser identifiers or individual responses are exposed publicly.
