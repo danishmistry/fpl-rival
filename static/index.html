@@ -498,6 +498,12 @@
     </div>
   </header>
 
+  <section id="returningTeam" class="scout-panel" hidden aria-labelledby="returningTeamHeading">
+    <h2 id="returningTeamHeading">Welcome back</h2>
+    <p id="returningTeamLeague" class="scout-note"></p>
+    <div class="news-actions"><button id="continueLastTeam" type="button" onclick="continueLastTeam()">Continue</button><button type="button" onclick="changeLastTeam()">Change team</button></div>
+    <p class="scout-note">Remembered on this browser. You can also enter a different team above.</p>
+  </section>
   <section id="sharedLeaguePicker" class="scout-panel" hidden aria-labelledby="sharedLeagueHeading">
     <h2 id="sharedLeagueHeading">Which team is yours?</h2>
     <p class="scout-note">Choose your team from this league. No team ID or FPL login needed. This selection is not ownership verification.</p>
@@ -973,6 +979,7 @@ function onLeagueChange(leagueId) {
           throw new Error('Response does not match the selected league/gameweek');
         }
         cachedData = lastData = data;
+        rememberLastTeam(data);
         document.getElementById('leagueTitle').textContent =
           `${data.league_name || 'League ' + data.league_id} • GW${data.target_gw} ${data.is_prediction ? 'Predicted' : 'Actual'}`;
         document.getElementById('movesHeading').textContent =
@@ -1226,6 +1233,41 @@ ${String(t.id) !== String(activeTeamId) ? `<button class="h2h-btn" type="button"
       }).join('');
     }
 
+const LAST_TEAM_KEY='fpl-rival-last-team-v1';
+function readLastTeam() {
+  try {
+    const saved=JSON.parse(localStorage.getItem(LAST_TEAM_KEY)||'null');
+    if(!saved || !/^[1-9]\d{0,9}$/.test(String(saved.teamId)) || !/^[1-9]\d{0,9}$/.test(String(saved.leagueId)) || typeof saved.teamName!=='string' || typeof saved.leagueName!=='string')return null;
+    return saved;
+  } catch (_) {return null;}
+}
+function rememberLastTeam(data) {
+  const team=[data.viewer_team,...(data.teams||[])].find(t=>t && String(t.id)===String(activeTeamId));
+  if(!team || !activeTeamId)return;
+  const saved={teamId:String(activeTeamId),teamName:String(team.name||'Your team'),leagueId:String(data.league_id),leagueName:String(data.league_name||'Your league')};
+  try {
+    localStorage.setItem(LAST_TEAM_KEY,JSON.stringify(saved));
+    localStorage.setItem('fpl-rival-team:'+saved.leagueId,JSON.stringify({id:saved.teamId,name:saved.teamName}));
+  } catch (_) {} // Storage restrictions must not prevent normal use.
+  document.getElementById('returningTeam').hidden=true;
+}
+function showLastTeam() {
+  const saved=readLastTeam();if(!saved)return;
+  document.getElementById('continueLastTeam').textContent='Continue as '+saved.teamName;
+  document.getElementById('returningTeamLeague').textContent=saved.leagueName;
+  document.getElementById('returningTeam').hidden=false;
+}
+async function continueLastTeam() {
+  const saved=readLastTeam();if(!saved)return;
+  const button=document.getElementById('continueLastTeam');button.disabled=true;
+  document.getElementById('myTeamInput').value=saved.teamId;
+  try {await findMyLeagues(saved.leagueId);} finally {button.disabled=false;}
+}
+function changeLastTeam() {
+  const saved=readLastTeam();document.getElementById('returningTeam').hidden=true;
+  if(saved)openSharedLeague(saved.leagueId);
+  else document.getElementById('myTeamInput').focus();
+}
 // Shared links carry a league only, never the sender's selected team.
 let sharedLeagueId=null, sharedPage=1, sharedMembersRequest=0, sharedMembers=[];
 async function shareCurrentLeague() {
@@ -1244,6 +1286,7 @@ function changeSharedTeam() {
   if(/^\d+$/.test(id)) openSharedLeague(id);
 }
 function openSharedLeague(id) {
+  document.getElementById('returningTeam').hidden=true;
   sharedLeagueId=String(id);sharedPage=1;
   ++discoveryRequestId;++leagueRequestId;++scoutRequestId;
   activeTeamId=null;cachedData=lastData=scoutData=null;resetH2H();setLeagueLoading(false);
@@ -1295,6 +1338,7 @@ async function selectSharedTeam(id) {
 if(typeof window!=='undefined' && window.addEventListener) window.addEventListener('DOMContentLoaded',()=>{
   const id=new URLSearchParams(window.location.search).get('league');
   if(id && /^[1-9]\d{0,9}$/.test(id))openSharedLeague(id);
+  else showLastTeam();
 });
   </script>
   <footer class="site-footer">
