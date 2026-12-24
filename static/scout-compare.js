@@ -46,6 +46,13 @@ function autoLineup(ids,players){
  const best=select(true)||select(false);
  return best?{xi:best.xi,captain:best.captain,vice:best.vice}:null;
 }
+function scoutLineup(data){
+ return clone(data.scout_lineup||{xi:[],captain:null,vice:null});
+}
+function publishedLineup(data){
+ // Never silently optimise a missing published baseline.
+ return clone(data.current_lineup||{xi:[],captain:null,vice:null});
+}
 function evaluate(data,ids,settings,line){
  const players=catalogue(data),structural=squadError(ids,players),original=new Set(data.current_ids),final=new Set(ids);
  const sold=data.current_ids.filter(id=>!final.has(id)),bought=ids.filter(id=>!original.has(id));
@@ -76,7 +83,7 @@ const money=n=>known(n)?'£'+(n/10).toFixed(1)+'m':'Unknown';
 const points=n=>known(n)?n.toFixed(1):'Unavailable';
 function expired(){return state&&Number.isFinite(Date.parse(state.data.deadline))&&Date.now()>=Date.parse(state.data.deadline);}
 function init(data){
- state={data,ids:[...data.current_ids],base:'current',settings:{bank:data.bank,fts:data.free_transfers,sales:{...data.selling_prices}},line:null,undo:[],message:'',out:data.current_ids[0],search:'',budgetOpen:false,lineupOpen:false,selected:null,incoming:null,pitchError:''};
+ state={data,ids:[...data.current_ids],base:'current',settings:{bank:data.bank,fts:data.free_transfers,sales:{...data.selling_prices}},line:publishedLineup(data),undo:[],message:'',out:data.current_ids[0],search:'',budgetOpen:false,lineupOpen:false,selected:null,incoming:null,pitchError:''};
 }
 function mount(element,data){
  if(element===host&&state?.data===data&&element?.querySelector('.compare-panel'))return;
@@ -101,7 +108,7 @@ function summaryCard(title,result,baseline,isOwn){
  const warning=result.error||(result.missing.length?`${result.missing.length} starter estimate${result.missing.length===1?' is':'s are'} missing.`:'');
  const players=catalogue(state.data);
  return `<article class="compare-result${isOwn?' compare-yours':''}"><h4>${title}</h4><p class="compare-points">${points(result.total)}${known(result.total)?'<span> estimated points</span>':''}</p>
- <p class="compare-delta">${difference===null?'Difference unavailable':Math.abs(difference)<.0001?'Same as no transfers':`${difference>0?'+':''}${difference.toFixed(1)} vs no transfers`}</p>
+ <p class="compare-delta">${difference===null?'Difference unavailable':Math.abs(difference)<.0001?'Same as no changes':`${difference>0?'+':''}${difference.toFixed(1)} vs no changes`}</p>
  <p>${result.bought.length} transfer${result.bought.length===1?'':'s'} · ${result.hits?`−${result.hits} points in hits`:'No points hit'}</p>
  <p class="scout-note">Starting eleven: ${points(result.xi)} · Captain extra: ${points(result.captain)}<br/>Money left: ${money(result.bank)} (estimated)</p>
  ${result.lineup?`<p class="scout-note">Captain: ${esc(players.get(result.lineup.captain)?.name)} · Vice: ${esc(players.get(result.lineup.vice)?.name)}</p>`:''}
@@ -111,7 +118,7 @@ function summaryCard(title,result,baseline,isOwn){
 }
 function render(){
  if(!host||!state)return;
- const d=state.data,players=catalogue(d),baseline=evaluate(d,d.current_ids,state.settings),scout=evaluate(d,d.scout_ids,state.settings),own=evaluate(d,state.ids,state.settings,state.line);
+ const d=state.data,players=catalogue(d),baseline=evaluate(d,d.current_ids,state.settings,publishedLineup(d)),scout=evaluate(d,d.scout_ids,state.settings,scoutLineup(d)),own=evaluate(d,state.ids,state.settings,state.line);
  if(!state.line&&own.lineup)state.line=clone(own.lineup);
  const e=esc,option=(id,selected)=>`<option value="${id}" ${id===selected?'selected':''}>${e(players.get(id).name)} · ${e(players.get(id).club)} · ${positions[players.get(id).position]}</option>`;
  if(!state.ids.includes(state.out))state.out=state.ids[0];
@@ -120,9 +127,10 @@ function render(){
  const netMoves=own.sold.map((id,index)=>{const position=players.get(id).position;const sameSold=own.sold.filter(x=>players.get(x).position===position);const sameBought=own.bought.filter(x=>players.get(x).position===position);return {out:id,in:sameBought[sameSold.indexOf(id)]};});
  host.innerHTML=`<section class="compare-panel" aria-labelledby="compareHeading"><div class="compare-heading"><h3 id="compareHeading">Compare your options · GW${d.gw}</h3><span class="scout-note">Upcoming gameweek only</span></div>
  <p class="scout-note">Based on your GW${d.source_gw} published squad. Private transfers or lineup changes in FPL are not visible here. This is a preview; it does not make transfers.</p>
- <p class="scout-note">All three squads start with the same selection rules: available players and the highest FPL estimated points in a legal lineup, with the highest-scoring outfield captain. Scout IQ’s transfers are used here; its five-week lineup and captain can differ. You can adjust your own lineup below.</p>
+ <p class="scout-note">No changes keeps your last published starting eleven, captain and vice-captain. Your plan starts with those choices when you select My published squad. Scout IQ plan uses the actual upcoming Scout IQ starting eleven, captain and vice-captain. If you have changed your lineup in FPL since the last deadline, set those choices in Your plan below.</p>
+ ${!d.current_lineup?'<p class="compare-warning">Published lineup unavailable. Refresh League after deploying the backend update; the no-changes estimate is unavailable until then.</p>':''}
  ${closed?'<p class="compare-warning" role="status">The deadline has passed. These are the saved estimates; refresh League for the next gameweek.</p>':''}
- <div class="compare-results">${summaryCard('No transfers',baseline,baseline,false)}${summaryCard('Scout IQ plan',scout,baseline,false)}${summaryCard('Your plan',own,baseline,true)}</div>
+ <div class="compare-results">${summaryCard('No changes',baseline,baseline,false)}${summaryCard('Scout IQ plan',scout,baseline,false)}${summaryCard('Your plan',own,baseline,true)}</div>
  <p class="scout-note">Estimates use FPL’s upcoming-gameweek points. Captain counts twice; bench points, automatic substitutions, vice-captain fallback and chips are not included. Missing estimates are shown as unavailable, never replaced by Scout ratings.</p>
  <fieldset class="compare-editor" ${closed?'disabled':''}><legend>Your plan</legend>
  <p id="compareStatus" class="compare-warning" role="status" aria-live="polite">${e(state.message)}</p>
@@ -201,8 +209,8 @@ function setPitchCaptain(key){
  },'pitch');
 }
 function bind(){
- control('compareBase').onchange=e=>act(()=>{checkpoint();state.base=e.target.value;state.ids=[...(state.base==='scout'?state.data.scout_ids:state.data.current_ids)];state.line=null;state.search='';state.selected=null;state.incoming=null;});
- control('compareReset').onclick=()=>act(()=>{checkpoint();state.ids=[...(state.base==='scout'?state.data.scout_ids:state.data.current_ids)];state.line=null;state.search='';state.selected=null;state.incoming=null;});
+ control('compareBase').onchange=e=>act(()=>{checkpoint();state.base=e.target.value;state.ids=[...(state.base==='scout'?state.data.scout_ids:state.data.current_ids)];state.line=state.base==='current'?publishedLineup(state.data):scoutLineup(state.data);state.search='';state.selected=null;state.incoming=null;});
+ control('compareReset').onclick=()=>act(()=>{checkpoint();state.ids=[...(state.base==='scout'?state.data.scout_ids:state.data.current_ids)];state.line=state.base==='current'?publishedLineup(state.data):scoutLineup(state.data);state.search='';state.selected=null;state.incoming=null;});
  control('compareUndo').onclick=()=>act(()=>{const previous=state.undo.pop();if(previous)Object.assign(state,previous);});
  control('compareBudget').ontoggle=e=>{state.budgetOpen=e.target.open;};
  control('compareLineup').ontoggle=e=>{state.lineupOpen=e.target.open;};

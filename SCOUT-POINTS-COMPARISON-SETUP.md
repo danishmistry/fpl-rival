@@ -1,3 +1,11 @@
+## Scout plan captaincy correction
+
+The Scout IQ comparison card and Start from Scout IQ now retain the actual upcoming Scout starting XI, captain and vice-captain. The no-changes baseline fix is also included. Deploy all three code files together, then refresh League. No scoring or recommendation engine change is included.
+
+## Published lineup correction
+
+This update fixes the no-changes baseline, which previously selected a new lineup and captain automatically. Replace engine/scout_compare.py, static/scout-compare.js and static/index.html together. No changes now retains the published captain and vice-captain and uses that captain’s estimated points for the bonus. Resetting Your plan to My published squad restores those same choices. The Scout IQ recommendation engine is unchanged.
+
 # Scout IQ: compare upcoming-gameweek options
 
 This UI update is ready to install on top of the points-comparison feature. It has not been deployed to your Render service.
@@ -34,7 +42,7 @@ Wait for Render to finish deploying, then refresh the website with Ctrl + Shift 
 
 Enable Scout IQ Pro, then choose **Compare your options** beside the **Scout IQ** tab. The normal five-gameweek recommendations remain in the Scout IQ tab. Switching tabs keeps your trial changes. The comparison contains:
 
-1. **No transfers** uses your latest published 15-player squad.
+1. **No changes** preserves your latest published starting eleven, captain and vice-captain. Private changes made since the last deadline are not visible; use Your plan to enter them.
 2. **Scout IQ plan** uses the transfers recommended for the upcoming gameweek only.
 3. **Your plan** starts from either your published squad or the Scout IQ squad. Use **Start from** to choose.
 
@@ -50,9 +58,9 @@ Trial changes survive switching the five-gameweek tabs but reset when you refres
 
 ## How the comparison stays fair
 
-All three squads start with the same automatic selection rules: prefer players not flagged out, then use the highest FPL next-gameweek point estimates in a legal starting eleven. The highest-estimated outfield player is captain and the next is vice. If there are too few available players for a legal eleven, the editor uses the remaining squad and flags availability concerns.
+No changes and Your plan (when starting from My published squad) preserve the published lineup and captain roles. Scout IQ’s transfer scenario and its starting point preserve the upcoming Scout IQ lineup, captain and vice-captain. New trial transfers and the automatic-lineup button use these selection rules: prefer players not flagged out, then use the highest FPL next-gameweek point estimates in a legal starting eleven. The highest-estimated outfield player is captain and the next is vice. If there are too few available players for a legal eleven, the editor uses the remaining squad and flags availability concerns.
 
-**This comparison evaluates Scout IQ's transfers, using a common next-week lineup selector.** Its lineup or captain can differ from the five-week Scout pitch, which uses the existing Scout selection rules. It does not replace or change the five-week recommendations, captain experiments, archived snapshots or H2H scenario.
+**This comparison evaluates the actual upcoming Scout IQ lineup and captaincy.** It uses FPL next-gameweek estimates to calculate points for that lineup. It does not replace or change the five-week recommendations, captain experiments, archived snapshots or H2H scenario.
 
 Estimated total = starting-eleven points + one extra copy of captain points − transfer hits. Bench points, automatic substitutions, vice-captain fallback and chips are not simulated. A zero or negative estimate is a real value. Missing estimates are shown as unavailable; Scout ratings are never substituted for points.
 

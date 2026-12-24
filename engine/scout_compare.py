@@ -30,13 +30,25 @@ def comparison_inputs(bootstrap, picks, plan, entry_id, source_gw, free_transfer
                         'position': p.get('element_type'), 'price': int(price) if price is not None and price >= 0 else None,
                         'points': finite(p.get('ep_next')), 'status': p.get('status', 'a'),
                         'chance': finite(p.get('chance_of_playing_next_round')), 'news': p.get('news') or ''})
-    ids = [p['element'] for p in sorted(picks.get('picks', []), key=lambda p: p.get('position', 99))]
+    published = sorted(picks.get('picks', []), key=lambda p: p.get('position', 99))
+    ids = [p['element'] for p in published]
+    captains = [p['element'] for p in published if p.get('is_captain')]
+    deputies = [p['element'] for p in published if p.get('is_vice_captain')]
+    current_lineup = {
+        'xi': [p['element'] for p in published if 1 <= p.get('position', 99) <= 11],
+        'captain': captains[0] if len(captains) == 1 else None,
+        'vice': deputies[0] if len(deputies) == 1 else None,
+    }
     elements = {p['id']: p for p in players}
     if len(ids) != 15 or len(set(ids)) != 15 or any(pid not in elements for pid in ids):
         return {'available': False, 'reason': 'A complete published squad is needed for this comparison.'}
     first = next((s for s in plan.get('steps', []) if s.get('gw') == gw), None)
     if first is None:
         return {'available': False, 'reason': 'The upcoming Scout IQ plan is unavailable.'}
+    planned = first.get('lineup') or {}
+    scout_lineup = {'xi': [p['id'] for p in planned.get('starting_xi', [])],
+                    'captain': planned.get('captain_id'),
+                    'vice': planned.get('vice_captain_id')}
     scout_ids = list(ids)
     for move in first.get('moves', []):
         if move['out_id'] not in scout_ids or move['in_id'] in scout_ids or move['in_id'] not in elements:
@@ -45,9 +57,9 @@ def comparison_inputs(bootstrap, picks, plan, entry_id, source_gw, free_transfer
     # Public selling prices are not reliably supplied. Market-price estimates are
     # clearly labelled and can be corrected locally; never claim private access.
     bank = finite((picks.get('entry_history') or {}).get('bank'))
-    return {'available': True, 'version': 1, 'entry_id': entry_id, 'gw': gw, 'source_gw': source_gw,
+    return {'available': True, 'version': 3, 'entry_id': entry_id, 'gw': gw, 'source_gw': source_gw,
             'deadline': event['deadline_time'], 'fetched_at': datetime.now(timezone.utc).isoformat(),
-            'source': 'FPL ep_next', 'players': players, 'current_ids': ids, 'scout_ids': scout_ids,
+            'source': 'FPL ep_next', 'players': players, 'current_ids': ids, 'current_lineup': current_lineup, 'scout_ids': scout_ids, 'scout_lineup': scout_lineup,
             'bank': int(bank) if bank is not None and bank >= 0 else None,
             'free_transfers': max(0, min(5, int(free_transfers))),
             'selling_prices': {str(pid): elements[pid]['price'] for pid in ids}}
