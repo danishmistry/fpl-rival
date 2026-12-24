@@ -76,9 +76,10 @@ const money=n=>known(n)?'£'+(n/10).toFixed(1)+'m':'Unknown';
 const points=n=>known(n)?n.toFixed(1):'Unavailable';
 function expired(){return state&&Number.isFinite(Date.parse(state.data.deadline))&&Date.now()>=Date.parse(state.data.deadline);}
 function init(data){
- state={data,ids:[...data.current_ids],base:'current',settings:{bank:data.bank,fts:data.free_transfers,sales:{...data.selling_prices}},line:null,undo:[],message:'',out:data.current_ids[0],search:'',budgetOpen:false,lineupOpen:false};
+ state={data,ids:[...data.current_ids],base:'current',settings:{bank:data.bank,fts:data.free_transfers,sales:{...data.selling_prices}},line:null,undo:[],message:'',out:data.current_ids[0],search:'',budgetOpen:false,lineupOpen:false,selected:null,incoming:null,pitchError:''};
 }
 function mount(element,data){
+ if(element===host&&state?.data===data&&element?.querySelector('.compare-panel'))return;
  host=element;if(!host)return;
  if(!data||!data.available){host.innerHTML=`<section class="compare-panel"><h3>Compare your options</h3><p>${esc(data?.reason||'Refresh League after updating the app to load the points comparison.')}</p></section>`;return;}
  if(!state||state.data!==data)init(data);
@@ -88,10 +89,10 @@ function mount(element,data){
  deadlineTimer=setInterval(()=>{if(host?.isConnected&&expired()!==wasExpired){wasExpired=expired();render();}},30000);
 }
 function checkpoint(){state.undo.push({ids:[...state.ids],line:clone(state.line),base:state.base});if(state.undo.length>30)state.undo.shift();}
-function act(action){
+function act(action,area='form'){
  const focused=typeof document!=='undefined'?document.activeElement?.id:null;
- try{if(expired())throw Error('The deadline has passed. Refresh League for the next gameweek.');action();state.message='';}
- catch(e){state.message=e.message;}
+ try{if(expired())throw Error('The deadline has passed. Refresh League for the next gameweek.');action();state.message='';state.pitchError='';}
+ catch(e){if(area==='pitch'){state.pitchError=e.message;state.message='';}else{state.message=e.message;state.pitchError='';}}
  render();
  if(focused)control(focused)?.focus({preventScroll:true});
 }
@@ -114,6 +115,7 @@ function render(){
  if(!state.line&&own.lineup)state.line=clone(own.lineup);
  const e=esc,option=(id,selected)=>`<option value="${id}" ${id===selected?'selected':''}>${e(players.get(id).name)} · ${e(players.get(id).club)} · ${positions[players.get(id).position]}</option>`;
  if(!state.ids.includes(state.out))state.out=state.ids[0];
+ if(!state.ids.includes(state.selected))state.selected=null;
  const closed=expired();
  const netMoves=own.sold.map((id,index)=>{const position=players.get(id).position;const sameSold=own.sold.filter(x=>players.get(x).position===position);const sameBought=own.bought.filter(x=>players.get(x).position===position);return {out:id,in:sameBought[sameSold.indexOf(id)]};});
  host.innerHTML=`<section class="compare-panel" aria-labelledby="compareHeading"><div class="compare-heading"><h3 id="compareHeading">Compare your options · GW${d.gw}</h3><span class="scout-note">Upcoming gameweek only</span></div>
@@ -133,27 +135,74 @@ function render(){
  <div class="compare-prices">${d.current_ids.map(id=>`<label>${e(players.get(id).name)} selling price (£m)<input data-sale="${id}" type="number" min="0" max="${known(players.get(id).price)?players.get(id).price/10:100}" step="0.1" value="${known(state.settings.sales[id])?(state.settings.sales[id]/10).toFixed(1):''}"></label>`).join('')}</div></details>
  <div class="compare-transfer"><label>Player to sell<select id="compareOut">${state.ids.map(id=>option(id,state.out)).join('')}</select></label>
  <label>Search replacements<input id="compareSearch" type="search" placeholder="Player or club" value="${e(state.search)}" autocomplete="off"></label>
- <label>Replacement<select id="compareIn" aria-describedby="compareReplacementHelp"></select></label><button type="button" id="compareAdd">Try transfer</button></div>
- <p id="compareReplacementHelp" class="scout-note">Only players in the same position are listed. Prices and squad rules are checked when you try the transfer.</p>
+ <div class="compare-search-results"><p id="compareMatchCount" class="scout-note" role="status" aria-live="polite"></p><div id="compareMatches" class="compare-match-list" role="group" aria-label="Replacement search results"></div></div>
+ <button type="button" id="compareAdd">Try transfer</button><span id="compareChosen" class="scout-note"></span></div>
+ <p id="compareReplacementHelp" class="scout-note">Choose a player to sell first. Matching replacements appear above; tap one, then Try transfer. Only the same position is shown. Prices and squad rules are checked before the move is applied.</p>
  <div class="compare-moves"><h4>Your transfers</h4>${own.bought.length?`<ul>${netMoves.map(move=>`<li>${e(players.get(move.out).name)} → ${e(players.get(move.in)?.name)}</li>`).join('')}</ul>`:'<p>No transfers selected.</p>'}</div>
- <details id="compareLineup" ${state.lineupOpen?'open':''}><summary>Choose your starters and captain</summary><p class="scout-note">Use Swap to exchange a starter and a substitute. Only legal formations are accepted. Transfers automatically reselect your lineup; you can adjust it again here.</p>
- <div class="compare-controls"><button type="button" id="compareAuto">Pick lineup automatically</button><label>Starter<select id="compareStarter">${(own.lineup?.xi||[]).map(id=>option(id,null)).join('')}</select></label><label>Substitute<select id="compareBench">${state.ids.filter(id=>!own.lineup?.xi.includes(id)).map(id=>option(id,null)).join('')}</select></label><button type="button" id="compareSwap">Swap</button></div>
- <div class="compare-controls"><label>Captain<select id="compareCaptain">${(own.lineup?.xi||[]).map(id=>option(id,own.lineup.captain)).join('')}</select></label><label>Vice-captain<select id="compareVice">${(own.lineup?.xi||[]).map(id=>option(id,own.lineup.vice)).join('')}</select></label></div></details>
+ <details id="compareLineup" ${state.lineupOpen?'open':''}><summary>Choose your starters and captain</summary>
+ <p class="scout-note">Tap a player on the pitch, then a substitute to swap them. You can also start with a substitute. Tap a starter to make them captain or vice-captain. Transfers reselect your lineup automatically.</p>
+ <div class="compare-controls"><button type="button" id="compareAuto">Pick lineup automatically</button><strong>${own.lineup?[2,3,4].map(pos=>own.lineup.xi.filter(id=>players.get(id).position===pos).length).join('–'):''}</strong></div>
+ ${pitchMarkup(own.lineup,players)}
+ </details>
  </fieldset></section>`;
  bind();filterReplacements();
 }
 function control(id){return host.querySelector('#'+id);}
 function filterReplacements(){
  if(!state||!host)return;
- const players=catalogue(state.data),position=players.get(state.out)?.position,query=state.search.toLocaleLowerCase('en');
- const options=state.data.players.filter(p=>p.position===position&&!state.ids.includes(p.id)&&p.status!=='u'&&known(p.price)&&(!query||(p.name+' '+p.club).toLocaleLowerCase('en').includes(query)))
+ const normalise=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('en').replace(/[-.'’]/g,' ');
+ const players=catalogue(state.data),out=players.get(state.out),position=out?.position,tokens=normalise(state.search).trim().split(/\s+/).filter(Boolean);
+ const options=state.data.players.filter(p=>p.position===position&&!state.ids.includes(p.id)&&p.status!=='u'&&known(p.price)&&tokens.every(t=>normalise(p.name+' '+(p.full_name||'')+' '+p.club+' '+(p.club_name||'')).includes(t)))
   .sort((a,b)=>a.name.localeCompare(b.name,'en',{sensitivity:'base'})||a.id-b.id);
- control('compareIn').innerHTML='<option value="">Choose a replacement…</option>'+options.map(p=>`<option value="${p.id}">${esc(p.name)} · ${esc(p.club)} · ${money(p.price)} · ${known(p.points)?p.points.toFixed(1)+' pts':'No estimate'}${availability(p)?'':' · Flagged out'}</option>`).join('');
- control('compareAdd').disabled=!options.length||expired();
+ if(!options.some(p=>p.id===state.incoming))state.incoming=null;
+ control('compareMatchCount').textContent=options.length?`${options.length} ${positions[position]?.toLowerCase()} replacement${options.length===1?'':'s'} for ${out.name}. Tap a result to select it.`:`No ${positions[position]?.toLowerCase()} replacements match. Try another name, or change the player you are selling.`;
+ control('compareMatches').innerHTML=options.map(p=>`<button type="button" class="compare-match" data-replacement="${p.id}" aria-pressed="${p.id===state.incoming}"><span><strong>${esc(p.name)}</strong><small>${esc(p.club_name||p.club)}${availability(p)?'':' · Flagged out'}</small></span><span>${money(p.price)} · ${known(p.points)?p.points.toFixed(1)+' pts':'No estimate'}</span></button>`).join('');
+ host.querySelectorAll('[data-replacement]').forEach(button=>button.onclick=()=>{
+   if(expired())return;
+   state.incoming=Number(button.dataset.replacement);
+   host.querySelectorAll('[data-replacement]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.replacement)===state.incoming)));
+   control('compareChosen').textContent='Selected: '+players.get(state.incoming).name;
+   control('compareAdd').disabled=false;
+ });
+ control('compareChosen').textContent=state.incoming?'Selected: '+players.get(state.incoming).name:'';
+ control('compareAdd').disabled=!state.incoming||expired();
+}
+function pitchMarkup(line,players){
+ if(!line)return '<p class="compare-warning">A complete lineup is unavailable. Try resetting this plan.</p>';
+ const button=(id)=>{const p=players.get(id),role=line.captain===id?'C':line.vice===id?'VC':'',starter=line.xi.includes(id);
+ return `<button type="button" id="comparePlayer${id}" class="compare-player ${p.position===1?'compare-keeper':''}" data-pitch-player="${id}" aria-pressed="${state.selected===id}" aria-label="${esc(p.name)}, ${positions[p.position]}, ${starter?'starter':'substitute'}${role?', '+(role==='C'?'captain':'vice-captain'):''}" title="${esc(p.name)} · ${esc(p.club_name||p.club)}">
+ ${role?`<span class="compare-player-badge">${role}</span>`:''}<span class="compare-player-position">${({1:'GK',2:'DEF',3:'MID',4:'FWD'})[p.position]}</span><strong class="compare-player-name">${esc(p.name)}</strong><small>${known(p.points)?p.points.toFixed(1)+' pts':'No estimate'}</small></button>`;};
+ const rows=[1,2,3,4].map(pos=>{const ids=line.xi.filter(id=>players.get(id).position===pos);return `<div class="compare-pitch-row" style="--players:${ids.length}" role="group" aria-label="${positions[pos]} row">${ids.map(button).join('')}</div>`;}).join('');
+ const bench=state.ids.filter(id=>!line.xi.includes(id)).sort((a,b)=>Number(players.get(b).position===1)-Number(players.get(a).position===1));
+ const chosen=players.get(state.selected),isStarter=chosen&&line.xi.includes(chosen.id);
+ return `<p id="comparePitchStatus" class="compare-warning" role="status" aria-live="polite">${esc(state.pitchError)}</p>
+ ${chosen?`<div class="compare-player-actions"><div class="compare-selected-heading"><strong>${esc(chosen.name)}</strong><button type="button" id="compareClearPlayer" class="h2h-close" aria-label="Close player actions">✕ Close</button></div><p class="scout-note">${isStarter?'Tap a substitute to swap, or choose a captain role below.':'Tap a starter to swap this player onto the pitch.'}</p><div class="compare-controls"><button type="button" id="compareMakeCaptain" ${!isStarter?'disabled':''}>Make captain</button><button type="button" id="compareMakeVice" ${!isStarter?'disabled':''}>Make vice-captain</button></div></div>`:'<div class="compare-player-actions"><div class="compare-selected-heading"><strong>Select a player</strong></div><p class="scout-note">Tap a player to choose their captain role or swap them between the pitch and substitutes.</p><div class="compare-controls"><button type="button" disabled>Make captain</button><button type="button" disabled>Make vice-captain</button></div></div>'}
+ <div class="compare-pitch" aria-label="Your starting eleven">${rows}</div><div class="compare-bench"><h5>Substitutes · points not included</h5><div class="compare-pitch-row" style="--players:${bench.length}" role="group" aria-label="Substitutes">${bench.map(button).join('')}</div></div>`;
+}
+function selectPitchPlayer(id){
+ act(()=>{
+  if(!state.ids.includes(id)||!state.line)throw Error('Choose a player from this squad.');
+  const previous=state.selected,line=state.line;
+  if(previous===id){state.selected=null;return;}
+  if(previous!==null&&state.ids.includes(previous)&&line.xi.includes(previous)!==line.xi.includes(id)){
+   const out=line.xi.includes(previous)?previous:id,incoming=out===previous?id:previous,next=clone(line);
+   next.xi=next.xi.map(pid=>pid===out?incoming:pid);
+   if(next.captain===out)next.captain=incoming;if(next.vice===out)next.vice=incoming;
+   const error=lineupError(state.ids,next,catalogue(state.data));if(error)throw Error(error);
+   checkpoint();state.line=next;state.selected=incoming;
+  }else state.selected=id;
+ },'pitch');
+}
+function setPitchCaptain(key){
+ act(()=>{
+  const id=state.selected,other=key==='captain'?'vice':'captain';
+  if(!state.line?.xi.includes(id))throw Error('Choose a player on the pitch first.');
+  checkpoint();if(state.line[other]===id)state.line[other]=state.line[key];state.line[key]=id;
+ },'pitch');
 }
 function bind(){
- control('compareBase').onchange=e=>act(()=>{checkpoint();state.base=e.target.value;state.ids=[...(state.base==='scout'?state.data.scout_ids:state.data.current_ids)];state.line=null;state.search='';});
- control('compareReset').onclick=()=>act(()=>{checkpoint();state.ids=[...(state.base==='scout'?state.data.scout_ids:state.data.current_ids)];state.line=null;state.search='';});
+ control('compareBase').onchange=e=>act(()=>{checkpoint();state.base=e.target.value;state.ids=[...(state.base==='scout'?state.data.scout_ids:state.data.current_ids)];state.line=null;state.search='';state.selected=null;state.incoming=null;});
+ control('compareReset').onclick=()=>act(()=>{checkpoint();state.ids=[...(state.base==='scout'?state.data.scout_ids:state.data.current_ids)];state.line=null;state.search='';state.selected=null;state.incoming=null;});
  control('compareUndo').onclick=()=>act(()=>{const previous=state.undo.pop();if(previous)Object.assign(state,previous);});
  control('compareBudget').ontoggle=e=>{state.budgetOpen=e.target.open;};
  control('compareLineup').ontoggle=e=>{state.lineupOpen=e.target.open;};
@@ -161,20 +210,15 @@ function bind(){
  control('compareBank').onchange=e=>act(()=>{state.settings.bank=amount(e.target.value);});
  control('compareFts').onchange=e=>act(()=>{const n=Number(e.target.value);if(!Number.isInteger(n)||n<0||n>5)throw Error('Choose zero to five free transfers.');state.settings.fts=n;});
  host.querySelectorAll('[data-sale]').forEach(input=>input.onchange=e=>act(()=>{const id=Number(e.target.dataset.sale),max=catalogue(state.data).get(id).price;state.settings.sales[id]=amount(e.target.value,known(max)?max:1000);}));
- control('compareOut').onchange=e=>{state.out=Number(e.target.value);filterReplacements();};
+ control('compareOut').onchange=e=>{state.out=Number(e.target.value);state.incoming=null;filterReplacements();};
  control('compareSearch').oninput=e=>{state.search=e.target.value;filterReplacements();};
- control('compareAdd').onclick=()=>{const incoming=Number(control('compareIn').value);act(()=>{const next=transfer(state.data,state.ids,state.out,incoming,state.settings);checkpoint();state.ids=next;state.line=null;state.search='';state.out=incoming;});};
- control('compareAuto').onclick=()=>act(()=>{checkpoint();state.line=null;});
- control('compareSwap').onclick=()=>{const out=Number(control('compareStarter').value),incoming=Number(control('compareBench').value);act(()=>{
-  if(!state.line?.xi.includes(out)||state.line.xi.includes(incoming)||!state.ids.includes(incoming))throw Error('Choose a starter and a substitute.');
-  const next=clone(state.line);next.xi=next.xi.map(id=>id===out?incoming:id);
-  if(next.captain===out)next.captain=incoming;if(next.vice===out)next.vice=incoming;
-  const error=lineupError(state.ids,next,catalogue(state.data));if(error)throw Error(error);checkpoint();state.line=next;
- });};
- for(const [id,key,other] of [['compareCaptain','captain','vice'],['compareVice','vice','captain']])control(id).onchange=e=>{const value=Number(e.target.value);act(()=>{
-  if(!state.line?.xi.includes(value))throw Error('Choose a starting player.');checkpoint();
-  if(state.line[other]===value)state.line[other]=state.line[key];state.line[key]=value;
- });};
+ control('compareAdd').onclick=()=>{const incoming=state.incoming;act(()=>{const next=transfer(state.data,state.ids,state.out,incoming,state.settings);checkpoint();state.ids=next;state.line=null;state.search='';state.selected=null;state.incoming=null;state.out=incoming;});};
+ control('compareAuto').onclick=()=>act(()=>{checkpoint();state.line=null;state.selected=null;},'pitch');
+ host.querySelectorAll('[data-pitch-player]').forEach(button=>button.onclick=()=>selectPitchPlayer(Number(button.dataset.pitchPlayer)));
+ if(control('compareClearPlayer'))control('compareClearPlayer').onclick=()=>act(()=>{state.selected=null;},'pitch');
+ if(control('compareMakeCaptain'))control('compareMakeCaptain').onclick=()=>setPitchCaptain('captain');
+ if(control('compareMakeVice'))control('compareMakeVice').onclick=()=>setPitchCaptain('vice');
+
 }
 root.ScoutCompare={mount, evaluate, transfer, autoLineup, squadError, lineupError};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.ScoutCompare;

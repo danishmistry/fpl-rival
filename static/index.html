@@ -567,10 +567,41 @@
 .compare-transfer { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:end; margin-top:18px; }
 .compare-transfer button { justify-self:start; }
 .compare-prices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:12px 0; }
-.compare-moves { padding:8px 0; }
+.compare-moves { padding:18px 0 22px; margin:12px 0 20px; border-bottom:1px solid var(--border); }
 .compare-moves h4 { margin:8px 0; }
+.compare-moves ul { margin:10px 0 0; padding-left:22px; }
 .compare-moves li { padding:4px 0; font-size:.85rem; }
 @media(max-width:700px) { .compare-results { grid-template-columns:1fr; } .compare-panel { padding:14px; } .compare-editor { padding:12px; } .compare-transfer,.compare-prices { grid-template-columns:1fr; } .compare-controls { align-items:stretch; } .compare-controls button { min-height:42px; } }
+
+
+.scout-view-tabs { display:flex; gap:10px; flex-wrap:wrap; margin:18px 0; }
+.scout-view-tabs button { margin:0; background:var(--bg); color:var(--accent); border:1px solid var(--border); }
+.scout-view-tabs button[aria-selected="true"] { background:var(--accent); color:var(--bg); }
+#scoutContent[hidden],#scoutCompareView[hidden] { display:none; }
+#scoutCompareView .compare-panel { margin:0; }
+.compare-editor input[type="search"] { appearance:none; -webkit-appearance:none; background:var(--card); border:1px solid var(--border); color:var(--text); border-radius:8px; font:inherit; padding:10px 12px; min-height:42px; }
+.compare-search-results { grid-column:1/-1; }
+.compare-match-list { display:grid; gap:6px; max-height:240px; overflow-y:auto; padding:2px; }
+.compare-editor .compare-match { display:flex; justify-content:space-between; align-items:center; gap:12px; text-align:left; padding:10px 12px; border:1px solid var(--border); border-radius:8px; color:var(--text); background:var(--card); }
+.compare-match small { color:var(--muted); display:block; margin-top:3px; }
+.compare-match span:last-child { white-space:nowrap; }
+.compare-editor .compare-match[aria-pressed="true"] { border-color:var(--accent); background:#17364b; }
+.compare-pitch { background:linear-gradient(180deg,#19713e,#155b34); border:1px solid #4d8761; border-radius:12px; padding:16px 10px; margin-top:14px; }
+.compare-pitch-row { display:grid; grid-template-columns:repeat(var(--players),minmax(0,1fr)); gap:8px; justify-items:center; padding:10px 0; }
+.compare-editor .compare-player { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-width:0; width:100%; max-width:110px; min-height:84px; padding:8px 4px; color:#f5fbff; background:#102b24; border:2px solid transparent; border-radius:8px; position:relative; }
+.compare-player .compare-player-name { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.8rem; }
+.compare-player .compare-player-position { border-radius:4px; background:#d9eee7; color:#092b25; padding:3px 5px; font-weight:700; font-size:.65rem; }
+.compare-player.compare-keeper .compare-player-position { background:#ffd84d; color:#352800; }
+.compare-player small { color:#d6e9df; font-size:.68rem; }
+.compare-editor .compare-player[aria-pressed="true"] { border-color:var(--accent); background:#164c4a; }
+.compare-player-badge { position:absolute; right:3px; top:2px; font-size:.65rem; font-weight:700; border-radius:8px; background:var(--bg); padding:2px 4px; }
+.compare-editor .compare-player:focus-visible,.compare-editor .compare-match:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+.compare-bench { margin-top:10px; padding:12px 10px; background:var(--card); border:1px solid var(--border); border-radius:10px; }
+.compare-bench h5 { margin:0; color:var(--muted); }
+.compare-player-actions { min-height:184px; box-sizing:border-box; border:1px solid var(--border); border-radius:10px; padding:12px; margin-top:12px; background:var(--card); }
+.compare-player-actions .compare-selected-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.compare-editor .compare-player-actions .h2h-close { background:transparent; color:var(--muted); padding:4px; }
+@media(max-width:600px) { .compare-pitch { padding:12px 5px; } .compare-pitch-row { gap:4px; } .compare-editor .compare-player { padding:8px 2px; min-height:80px; } .compare-player .compare-player-name { font-size:.66rem; } .compare-player small { font-size:.6rem; } .compare-editor .compare-match { flex-wrap:wrap; gap:6px; } }
 
 </style>
 </head>
@@ -748,7 +779,12 @@
     <p class="scout-note">Team news and press conferences from BBC Sport. Links open the BBC Sport website in a new tab.</p>
     <p id="scoutNewsStatus" role="status"></p><div id="scoutNewsItems" class="scout-grid"></div>
   </section>
-  <div id="scoutContent"></div>
+  <div class="scout-view-tabs" role="tablist" aria-label="Scout IQ views">
+    <button type="button" id="scoutPlanTab" role="tab" aria-selected="true" aria-controls="scoutContent" onclick="selectScoutView('plan')" onkeydown="scoutViewKey(event,'plan')">Scout IQ</button>
+    <button type="button" id="scoutCompareTab" role="tab" aria-selected="false" aria-controls="scoutCompareView" tabindex="-1" onclick="selectScoutView('compare')" onkeydown="scoutViewKey(event,'compare')">Compare your options</button>
+  </div>
+  <div id="scoutContent" role="tabpanel" aria-labelledby="scoutPlanTab"></div>
+  <div id="scoutCompareView" role="tabpanel" aria-labelledby="scoutCompareTab" hidden><div id="scoutComparison"></div></div>
 </section>
 <div class="helper-panel" id="h2hPanel">
   <div class="h2h-header">
@@ -768,7 +804,7 @@
     </ul>
   </div>
 </div>
-  <script src="/static/scout-compare.js?v=1"></script>
+  <script src="/static/scout-compare.js?v=2"></script>
   <script>
 function toggleHelper() {
       const panel = document.getElementById('helperPanel');
@@ -1021,6 +1057,8 @@ function onLeagueChange(leagueId) {
       scoutRequestId++;
       scoutData = null;
       document.getElementById('scoutContent').textContent = '';
+      document.getElementById('scoutComparison').textContent = '';
+      selectScoutView('plan');
       document.getElementById('scoutStatus').textContent = '';
       showLoading(status,`Looking up leagues for team ${teamId}`);
       tbody.innerHTML = '';
@@ -1145,6 +1183,7 @@ function scoutEscape(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 function enableScoutIQ() {
+  selectScoutView('plan');
   document.getElementById('scoutEnabled').checked = true;
   toggleScoutIQ();
   document.getElementById('scoutPanel').scrollIntoView({behavior:'smooth',block:'start'});
@@ -1164,6 +1203,7 @@ async function loadScoutIQ() {
   const status=document.getElementById('scoutStatus');
   document.getElementById('scoutPanel').hidden=false;
   document.getElementById('scoutContent').innerHTML='';
+  showLoading(document.getElementById('scoutComparison'),'Loading comparison');
   scoutData=null; scoutLoading=true; scoutError='';
   if (h2hRivalId) renderH2H();
   showLoading(status,'Loading your Scout IQ plan');
@@ -1180,6 +1220,7 @@ async function loadScoutIQ() {
     if (requestId!==scoutRequestId) return;
     scoutError=`Scout IQ could not load your plan. ${friendlyRequestError(error)}`;
     status.textContent=scoutError;
+    document.getElementById('scoutComparison').textContent=scoutError;
   } finally {
     if (requestId===scoutRequestId) {
       scoutLoading=false;
@@ -1387,6 +1428,21 @@ async function saveScoutFeedback(event, form) {
   }
 }
 
+let scoutView='plan';
+function selectScoutView(view) {
+  scoutView=view==='compare'?'compare':'plan';
+  for(const [name,tab,panel] of [['plan','scoutPlanTab','scoutContent'],['compare','scoutCompareTab','scoutCompareView']]) {
+    const button=document.getElementById(tab),body=document.getElementById(panel);
+    if(button){button.setAttribute('aria-selected',String(name===scoutView));button.tabIndex=name===scoutView?0:-1;}
+    if(body)body.hidden=name!==scoutView;
+  }
+}
+function scoutViewKey(event,view) {
+  if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+  event.preventDefault();
+  const next=event.key==='Home'?'plan':event.key==='End'?'compare':view==='plan'?'compare':'plan';
+  selectScoutView(next);document.getElementById(next==='plan'?'scoutPlanTab':'scoutCompareTab').focus({preventScroll:true});
+}
 function renderScoutIQ() {
   if (!scoutData) return;
   const d=scoutData, e=scoutEscape, step=d.steps?.[scoutGwIndex];
@@ -1415,7 +1471,6 @@ function renderScoutIQ() {
     <div class="scout-grid"><div class="scout-card"><h3>GW${step.gw} · ${e(step.action)}</h3>${transfer}
       <p class="scout-note">${step.fts_before} free transfers before · ${step.transfers_used} used · ${step.fts_after} remaining · ${step.fts_next===null?'Season ends.':`${step.fts_next} available next gameweek.`}<br/>Estimated money available: £${Number(step.bank_before).toFixed(1)}m → £${Number(step.bank_after).toFixed(1)}m.</p></div>
     <div class="scout-card"><h3>Other options</h3>${step.alternatives.length?step.alternatives.map(a=>`<div class="scout-transfer"><p><strong>${e(a.out)} → ${e(a.in)}</strong><br/>${e(a.reason)}<br/><span class="scout-note">${e(a.affordability)}</span></p>${feedbackControl("suggestion",a.feedback_id)}${feedbackControl("eye",a.in_id)}</div>`).join(''):'No other suitable transfers found among the players checked.'}</div></div>
-    <div id="scoutComparison"></div>
     <h3>Five-gameweek lineup plan</h3><p class="scout-note">${e(d.lineup_basis)} Later weeks assume players remain available. Check team news before each deadline.</p>
     <div class="scout-tabs" role="tablist" aria-label="Gameweek">${d.lineups.map((l,i)=>`<button type="button" role="tab" aria-selected="${i===scoutGwIndex}" onclick="selectScoutGw(${i})">GW${l.gw}</button>`).join('')}</div>
     ${renderScoutPitch(lineup,step)}
@@ -1432,6 +1487,7 @@ function renderScoutIQ() {
   const comparison=document.getElementById('scoutComparison');
   if(typeof ScoutCompare!=='undefined')ScoutCompare.mount(comparison,d.comparison);
   else if(comparison)comparison.textContent='The points comparison could not load. Refresh the page to retry.';
+  selectScoutView(scoutView);
 }
 
     function renderTable() {

@@ -19,11 +19,14 @@ def comparison_inputs(bootstrap, picks, plan, entry_id, source_gw, free_transfer
     if not event or not event.get('deadline_time'):
         return {'available': False, 'reason': 'Upcoming-gameweek points estimates are unavailable. Refresh League to retry.'}
     teams = {t['id']: t.get('short_name') or t.get('name', '') for t in bootstrap.get('teams', [])}
+    club_names = {t['id']: t.get('name', '') for t in bootstrap.get('teams', [])}
     players = []
     for p in bootstrap.get('elements', []):
         price = finite(p.get('now_cost'))
         players.append({'id': p['id'], 'name': p.get('web_name', str(p['id'])),
                         'team': p.get('team'), 'club': teams.get(p.get('team'), ''),
+                        'club_name': club_names.get(p.get('team'), ''),
+                        'full_name': ' '.join(str(p.get(k) or '') for k in ('first_name', 'second_name')).strip(),
                         'position': p.get('element_type'), 'price': int(price) if price is not None and price >= 0 else None,
                         'points': finite(p.get('ep_next')), 'status': p.get('status', 'a'),
                         'chance': finite(p.get('chance_of_playing_next_round')), 'news': p.get('news') or ''})
