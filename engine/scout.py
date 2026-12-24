@@ -138,6 +138,55 @@ def choose_lineup(players, gw):
             'score':round(best[0],2)}
 
 
+def apply_planned_captaincy(lineup, squad, elements, summaries, completed, history=None, last_captain_id=None):
+    """Week-specific captain preference, independent of transfer and XI ratings.
+
+    A provisional ranking, not a calibrated points forecast. Use only completed
+    observations and actual manager choices; never recycle ep_next for later weeks.
+    """
+    history = history or {}
+    samples = max(1, number(history.get('_samples')))
+    starters = {p['id'] for p in lineup['starting_xi']}
+    ranked = []
+    for player in squad:
+        if player['id'] not in starters or player['position'] == 1 or not player['available']:
+            continue
+        week = next((w for w in player['weeks'] if w['gw'] == lineup['gw']), {})
+        fixtures = week.get('fixtures', [])
+        if not fixtures or week.get('review_caution') or week.get('review_ruled_out'):
+            continue
+        rows = [r for r in summaries.get(player['id'], {}).get('history', []) if r.get('round') in completed]
+        if not rows:
+            continue
+        minutes = sum(max(0, min(90, number(r.get('minutes')))) for r in rows)
+        if minutes <= 0:
+            continue
+        recent_rate = max(0, sum(number(r.get('total_points')) for r in rows)) * 90 / minutes
+        element = elements.get(player['id'], {})
+        season_minutes = max(0, number(element.get('minutes')))
+        season_rate = max(0, number(element.get('total_points'))) * 90 / season_minutes if season_minutes else recent_rate
+        # Reduce the influence of a very short run of high-scoring appearances.
+        recent_weight = .5 * min(1, minutes / 540)
+        rate = recent_weight * recent_rate + (1 - recent_weight) * season_rate
+        expected_minutes = minutes / len(rows)
+        starts = sum(min(1, max(0, number(r.get('starts')))) if r.get('starts') is not None
+                     else float(number(r.get('minutes')) >= 60) for r in rows) / len(rows)
+        fixture_weight = sum(max(.65, min(1.35, 1 + (3 - number(f.get('difficulty'), 3)) * .15
+                                         + (.05 if f.get('home') else -.05))) for f in fixtures)
+        availability = min(1, max(0, number(element.get('chance_of_playing_next_round'), 100) / 100))
+        merit = rate * expected_minutes / 90 * (.75 + .25 * starts) * fixture_weight * availability
+        if merit <= 0 or not math.isfinite(merit):
+            continue
+        share = min(1, max(0, number(history.get(player['id'])) / samples))
+        bonus = .4 * share + (.1 if player['id'] == last_captain_id else 0)
+        ranked.append((merit + bonus, merit, -player['id'], player['id']))
+    ranked.sort(reverse=True)
+    lineup['captain_id'] = ranked[0][3] if ranked else None
+    lineup['vice_captain_id'] = ranked[1][3] if len(ranked) > 1 else None
+    lineup['captaincy_basis'] = 'Later-gameweek captain choices account for fixtures, likely playing time and recent captain choices. These are provisional, not predicted points.'
+    return lineup
+
+
 def apply_upcoming_captaincy(lineup, squad, elements, history=None, last_captain_id=None):
     """Use official next-week estimates; loyalty is a bounded preference, not points."""
     history = history or {}
@@ -148,7 +197,7 @@ def apply_upcoming_captaincy(lineup, squad, elements, history=None, last_captain
         if player['id'] not in starters or player['position'] == 1 or not player['available']:
             continue
         week = next((w for w in player['weeks'] if w['gw'] == lineup['gw']), {})
-        if week.get('review_caution') or week.get('review_ruled_out'):
+        if not week.get('fixtures') or week.get('review_caution') or week.get('review_ruled_out'):
             continue
         raw = elements.get(player['id'], {}).get('ep_next')
         try:
@@ -166,7 +215,7 @@ def apply_upcoming_captaincy(lineup, squad, elements, history=None, last_captain
         lineup['vice_captain_id'] = ranked[1][3] if len(ranked) > 1 else None
         lineup['captaincy_basis'] = 'Next-gameweek predicted points, with up to 0.5 preference points for recent captain choices. This preference does not increase predicted points.'
     else:
-        lineup['captaincy_basis'] = 'Predicted points unavailable for eligible starters; captain choices use the general Scout rating as a fallback.'
+        lineup['captaincy_basis'] = 'Predicted points unavailable for eligible starters; fixtures, likely playing time and recent captain choices provide a provisional fallback.'
     return lineup
 
 
@@ -255,10 +304,9 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw, review
         move=moves[0] if moves else None  # Compatibility for older API consumers.
         action=(f'Consider {len(moves)} transfers' if len(moves)>1 else 'Consider transfer') if moves else ('Hold — no free transfers' if ft_before==0 else ('Hold — at FT cap' if ft_before==5 else 'Roll transfer'))
         lineup=choose_lineup(squad,gw)
+        apply_planned_captaincy(lineup, squad, elements, summaries, completed, captain_history, last_captain_id)
         if gw == start_gw and any(e.get('is_next') and e['id'] == gw for e in bootstrap.get('events', [])):
             apply_upcoming_captaincy(lineup, squad, elements, captain_history, last_captain_id)
-        else:
-            lineup['captaincy_basis'] = 'Later-gameweek captain choices use the Scout rating; official next-gameweek estimates are not reused for later weeks.' 
         for node in lineup['starting_xi']+lineup['bench']:
             node['is_new']=node['id'] in {m['in_id'] for m in moves}
             node['is_planned']=node['id'] in purchased
