@@ -6,6 +6,8 @@ from uuid import UUID
 from engine.scout_store import connection
 
 OPTIONS = {
+    'captain': {'verdict': ['sensible', 'unsure', 'disagree'],
+                'reason': ['none', 'form', 'minutes', 'fixtures', 'eye_test', 'history', 'other']},
     'eye': {'performance': ['poor', 'average', 'good'], 'factor': ['overall', 'minutes', 'injury', 'sending_off', 'mistake', 'other']},
     'suggestion': {'verdict': ['sensible', 'unsure', 'disagree'],
                    'reason': ['none', 'form', 'minutes', 'fixtures', 'budget', 'team_fit', 'other']},
@@ -38,6 +40,16 @@ def attach_suggestions(plan, bootstrap, entry_id):
         deadline = events.get(step['gw'], {}).get('deadline_time')
         if not deadline:
             continue
+        lineup = step.get('lineup', {})
+        captain, vice = lineup.get('captain_id'), lineup.get('vice_captain_id')
+        names = {p['id']: p.get('web_name', str(p['id'])) for p in bootstrap.get('elements', [])}
+        if captain:
+            context = {'version': 1, 'entry_id': entry_id, 'gw': step['gw'], 'deadline': deadline,
+                       'source_gw': plan['source_gw'], 'captain_id': captain, 'vice_captain_id': vice,
+                       'title': names.get(captain, str(captain)) + ' captain · ' + names.get(vice, 'None') + ' vice-captain',
+                       'starting_ids': sorted(p['id'] for p in lineup.get('starting_xi', []))}
+            items.append(('captain', context, datetime.fromisoformat(deadline.replace('Z', '+00:00')).isoformat()))
+            moves.append(lineup)
         for category in ('moves', 'alternatives'):
             for move in step.get(category, []):
                 context = {'version': 1, 'entry_id': entry_id, 'deadline': deadline,
@@ -107,7 +119,7 @@ def vote(key, voter, ratings):
 
 def review_feedback(kind='', page=1, page_size=50):
     """Publisher-only latest response per browser/item, including closed items."""
-    if kind not in ('', 'eye', 'suggestion') or type(page) is not int or page < 1:
+    if kind not in ('', 'eye', 'suggestion', 'captain') or type(page) is not int or page < 1:
         raise ValueError('Choose a valid feedback type and page.')
     with connection() as (db, m):
         tables(db)
@@ -127,3 +139,12 @@ def review_feedback(kind='', page=1, page_size=50):
                           'ratings': json.loads(ratings), 'updated_at': updated,
                           'closed': datetime.fromisoformat(expiry) <= datetime.now(timezone.utc)})
         return {'items': items, 'total': total, 'page': page, 'pages': pages}
+
+
+def captain_snapshot(entry_id, before):
+    """Freeze opinions at capture time; do not export browser identifiers."""
+    with connection() as (db, m):
+        tables(db)
+        rows = db.execute(f"SELECT t.id,t.payload,v.payload,v.updated_at FROM scout_feedback_targets t JOIN scout_feedback_votes v ON t.id=v.target_id WHERE t.kind='captain' AND v.updated_at<={m}", (before,)).fetchall()
+    return [{'target_id': key, 'context': json.loads(context), 'ratings': json.loads(ratings), 'updated_at': updated}
+            for key, context, ratings, updated in rows if json.loads(context).get('entry_id') == entry_id]

@@ -5,11 +5,18 @@ body{font:16px system-ui;background:#0c101c;color:#edf3fa;max-width:1050px;margi
 <p>Manage BBC Sport news links and view Scout IQ feedback. The individual news-review tools are kept below for future use.</p>
 <section><h2>Publisher access</h2><label>Publisher key <input id="publisherKey" type="password" autocomplete="off" spellcheck="false" placeholder="Your SCOUT_ADMIN_TOKEN"></label><p class="muted">Required to publish, withdraw or view submitted feedback. The key is never saved in browser storage. Readers do not need it.</p><p id="publishConfig" role="status"></p><button id="reloadPublished" type="button">Reload published inputs</button></section>
 <section id="feedbackReview"><h2>Scout IQ feedback</h2>
-<p>View match ratings and opinions on transfer suggestions. Feedback is collected only; it does not change recommendations.</p>
+<p>View match ratings and opinions on transfers and captain choices. Feedback is collected only; it does not change recommendations.</p>
 <p class="muted">Each row is the latest saved response from one browser for one item. Updating a response replaces its earlier answers. Responses are anonymous and are not verified unique people. Closed items remain available here.</p>
-<label>Feedback type<select id="feedbackKind"><option value="">All feedback</option><option value="eye">Match feedback</option><option value="suggestion">Transfer suggestions</option></select></label>
+<label>Feedback type<select id="feedbackKind"><option value="">All feedback</option><option value="eye">Match feedback</option><option value="suggestion">Transfer suggestions</option><option value="captain">Captain choices</option></select></label>
 <button type="button" id="feedbackReload">Load feedback</button><p id="feedbackReviewStatus" role="status" aria-live="polite">Enter your publisher key above, then choose Load feedback.</p>
 <div id="feedbackResponses"></div><div class="feedback-pagination"><button type="button" id="feedbackPrevious" disabled>Previous</button><button type="button" id="feedbackNext" disabled>Next</button></div></section>
+<section id="captainArchive"><h2>Pre-deadline captain archive</h2>
+<p>Private snapshots for comparing captain choices later. These do not change live recommendations.</p>
+<label>FPL team ID<input id="archiveEntry" type="number" min="1" value="1002397"></label>
+<button id="archiveCapture" type="button">Capture now</button><button id="archiveLoad" type="button">Load archives</button>
+<p class="muted">Capture now can run outside the scheduled 24-hour window, but never after the deadline. At most one snapshot is saved per team per hour. Set up the supplied GitHub workflow for automatic captures.</p>
+<p id="archiveStatus" role="status" aria-live="polite"></p><div id="archiveItems"></div>
+<button id="archivePrev" type="button" disabled>Previous</button><button id="archiveNext" type="button" disabled>Next</button></section>
 <section><h2>BBC Sport news links</h2><p>Add any BBC Sport link, including articles, videos and live-blog updates. Optionally choose a Premier League team to display its badge. Visitors open BBC Sport in a new tab. Each item disappears from the News Centre at its expiry time; it does not affect Scout IQ recommendations.</p>
 <h3 id="bbcEditHeading">Add news item</h3>
 <label>Title<input id="bbcTitle" type="text" maxlength="180" placeholder="Villa team news — 23 December"></label>
@@ -170,7 +177,7 @@ async function saveBbcLink(remove=false){
 $('bbcSave').onclick=()=>saveBbcLink();$('bbcRemove').onclick=()=>saveBbcLink(true);$('bbcReload').onclick=()=>reloadBbcLink();$('bbcNew').onclick=newBbcItem;
 newBbcItem();
 let feedbackReviewPage=1, feedbackReviewPages=1, feedbackReviewRequest=0, feedbackReviewBusy=false;
-const feedbackReviewLabels={poor:'Poor',average:'Average',good:'Good',quiet:'Quiet',some:'Some involvement',lots:'Lots of involvement',overall:'Overall play',injury:'Injury',sending_off:'Sending-off',mistake:'Costly mistake',sensible:'Looks sensible',unsure:'Not sure',disagree:'Wouldn’t make this move',none:'No particular reason',form:'Recent performances',minutes:'Playing time',fixtures:'Fixtures',budget:'Cost / selling price',team_fit:'Doesn’t suit my team',other:'Other'};
+const feedbackReviewLabels={eye_test:'What I have seen when watching',history:'Past captain choices',poor:'Poor',average:'Average',good:'Good',quiet:'Quiet',some:'Some involvement',lots:'Lots of involvement',overall:'Overall play',injury:'Injury',sending_off:'Sending-off',mistake:'Costly mistake',sensible:'Looks sensible',unsure:'Not sure',disagree:'I disagree',none:'No particular reason',form:'Recent performances',minutes:'Playing time',fixtures:'Fixtures',budget:'Cost / selling price',team_fit:'Doesn’t suit my team',other:'Other'};
 function feedbackReviewControls() {
   $('feedbackPrevious').disabled=feedbackReviewBusy||feedbackReviewPage<=1;
   $('feedbackNext').disabled=feedbackReviewBusy||feedbackReviewPage>=feedbackReviewPages;
@@ -180,7 +187,7 @@ function renderFeedbackReview(data) {
   const date=value=>new Date(value).toLocaleString('en-GB');
   const answer=value=>esc(feedbackReviewLabels[value]||value);
   $('feedbackResponses').innerHTML=data.items.map(item=>`<article class="item feedback-response"><strong>${esc(item.context.title)}</strong>
-    <p class="muted">${item.kind==='eye'?'Match feedback':'Transfer suggestion'}${item.context.gw?` · Gameweek ${esc(item.context.gw)}`:''}${item.context.entry_id?` · Team ID ${esc(item.context.entry_id)}`:''}${item.context.category==='alternatives'?' · Other option':''}</p>
+    <p class="muted">${item.kind==='eye'?'Match feedback':item.kind==='captain'?'Captain choice':'Transfer suggestion'}${item.context.gw?` · Gameweek ${esc(item.context.gw)}`:''}${item.context.entry_id?` · Team ID ${esc(item.context.entry_id)}`:''}${item.context.category==='alternatives'?' · Other option':''}</p>
     ${item.context.kickoff?`<p class="muted">Match: ${esc(date(item.context.kickoff))}</p>`:''}
     <p>${item.kind==='eye'?`Performance: <strong>${answer(item.ratings.performance)}</strong><br/>${item.ratings.factor?`Main reason: <strong>${answer(item.ratings.factor)}</strong>`:`Earlier question — attacking involvement: <strong>${answer(item.ratings.involvement)}</strong>`}`:`Opinion: <strong>${answer(item.ratings.verdict)}</strong><br/>Reason: ${answer(item.ratings.reason)}`}</p>
     <p class="muted">Last saved: ${esc(date(item.updated_at))} · ${item.closed?'Voting closed':'Voting open'}</p></article>`).join('');
@@ -216,4 +223,47 @@ $('publisherKey').addEventListener('input',()=>{
   $('feedbackResponses').innerHTML='';$('feedbackReviewStatus').textContent='Choose Load feedback to view submissions with this publisher key.';feedbackReviewControls();
 });
 
+</script><script>
+(()=>{
+  let generation=0,page=1,pages=1,busy=false;
+  const el=id=>document.getElementById(id);
+  const controls=()=>{el('archiveCapture').disabled=busy;el('archiveLoad').disabled=busy;el('archivePrev').disabled=busy||page<=1;el('archiveNext').disabled=busy||page>=pages;};
+  async function api(path,post=false){
+    const key=el('publisherKey').value.trim();
+    if(!key)throw Error('Enter your publisher key first.');
+    const r=await fetch('/api/scout/archive'+path,{method:post?'POST':'GET',cache:'no-store',headers:{Authorization:'Bearer '+key}});
+    let data;try{data=await r.json();}catch(_){throw Error('The archive service did not respond. Please retry shortly.');}
+    if(!r.ok)throw Error(r.status>=500?'Archive unavailable. Check the database and try again shortly.':data.detail||'Could not access the archive.');
+    return data;
+  }
+  async function load(capture=false,nextPage=1){
+    const id=Number(el('archiveEntry').value),request=++generation;
+    if(!Number.isSafeInteger(id)||id<=0){el('archiveStatus').textContent='Enter a valid team ID.';return;}
+    busy=true;controls();el('archiveItems').replaceChildren();el('archiveStatus').textContent=capture?'Capturing fresh data… This may take a minute.':'Loading archives…';
+    try{
+      let message='';
+      if(capture){const result=await api('/capture?entry_id='+id+'&force=true',true);message=result.status==='saved'?'Snapshot saved. ':result.status==='already_saved'?'This hour’s snapshot already exists. ':result.reason+' ';}
+      if(request!==generation)return;
+      const result=await api('?entry_id='+id+'&page='+nextPage);
+      if(request!==generation)return;
+      page=result.page;pages=result.pages;
+      el('archiveStatus').textContent=message+result.total+' snapshots · Page '+page+' of '+pages+'. Latest first. Download regularly for backup.';
+      for(const item of result.items){
+        const row=document.createElement('div');row.className='item';
+        const label=document.createElement('p');label.textContent='Gameweek '+item.gw+' · '+new Date(item.captured_at).toLocaleString('en-GB');row.append(label);
+        const button=document.createElement('button');button.type='button';button.textContent='Download snapshot';
+        button.onclick=async()=>{button.disabled=true;try{
+          const data=await api('/'+encodeURIComponent(item.id));if(request!==generation)return;
+          const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+          const a=document.createElement('a');a.href=url;a.download='scout-gw'+item.gw+'-'+item.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }catch(e){if(request===generation)el('archiveStatus').textContent=e.message;}finally{button.disabled=false;}};
+        row.append(button);el('archiveItems').append(row);
+      }
+    }catch(e){if(request===generation)el('archiveStatus').textContent=e.message;}
+    finally{if(request===generation){busy=false;controls();}}
+  }
+  el('archiveCapture').onclick=()=>load(true);el('archiveLoad').onclick=()=>load();
+  el('archivePrev').onclick=()=>load(false,page-1);el('archiveNext').onclick=()=>load(false,page+1);
+  for(const id of ['publisherKey','archiveEntry'])el(id).addEventListener('input',()=>{generation++;busy=false;page=pages=1;el('archiveItems').replaceChildren();el('archiveStatus').textContent='Load archives to refresh this view.';controls();});
+})();
 </script></body></html>

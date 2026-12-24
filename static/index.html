@@ -1230,7 +1230,7 @@ function feedbackBrowserId() {
 }
 function feedbackControl(kind, id) {
   if (kind==='eye' ? !Number.isInteger(id) : !/^[a-f0-9]{64}$/.test(id || '')) return '';
-  return `<details class="scout-feedback" data-kind="${kind}" data-id="${id}" ontoggle="openScoutFeedback(this)"><summary>${kind==='eye'?'Watched the match?':'Rate this suggestion'}</summary><div class="feedback-body"></div></details>`;
+  return `<details class="scout-feedback" data-kind="${kind}" data-id="${id}" ontoggle="openScoutFeedback(this)"><summary>${kind==='eye'?'Watched the match?':kind==='captain'?'Rate this captain choice':'Rate this suggestion'}</summary><div class="feedback-body"></div></details>`;
 }
 async function feedbackRequest(path, options={}) {
   return readApiResponse(await fetch(path, {...options, headers:{'Content-Type':'application/json','X-Feedback-Browser':feedbackBrowserId()},cache:'no-store'}));
@@ -1256,7 +1256,7 @@ async function openScoutFeedback(panel) {
     body.textContent=`${friendlyRequestError(error)} Close and reopen this box to retry.`;
   }
 }
-const feedbackLabels={poor:'Poor',average:'Average',good:'Good',quiet:'Quiet',some:'Some involvement',lots:'Lots of involvement',overall:'Overall play',injury:'Injury',sending_off:'Sending-off',mistake:'Costly mistake',sensible:'Looks sensible',unsure:'Not sure',disagree:'Wouldn’t make this move',none:'No particular reason',form:'Recent performances',minutes:'Playing time',fixtures:'Fixtures',budget:'Cost / selling price',team_fit:'Doesn’t suit my team',other:'Other'};
+const feedbackLabels={poor:'Poor',average:'Average',good:'Good',quiet:'Quiet',some:'Some involvement',lots:'Lots of involvement',overall:'Overall play',injury:'Injury',sending_off:'Sending-off',mistake:'Costly mistake',sensible:'Looks sensible',unsure:'Not sure',disagree:'I disagree',eye_test:'What I have seen when watching',history:'Past captain choices',none:'No particular reason',form:'Recent performances',minutes:'Playing time',fixtures:'Fixtures',budget:'Cost / selling price',team_fit:'Doesn’t suit my team',other:'Other'};
 function toggleFeedbackHelp(button, close=false) {
   const box=button.closest('.feedback-vote');
   const panel=box.querySelector('.feedback-help-panel');
@@ -1268,7 +1268,7 @@ function toggleFeedbackHelp(button, close=false) {
 function feedbackHelpPanel(data) {
   return `<div class="feedback-help-panel" hidden><div class="feedback-help-header"><strong>About this feedback</strong><button type="button" class="h2h-close" onclick="toggleFeedbackHelp(this,true)">✕ Close</button></div>
   <p class="scout-note">Collected for feedback only. This does not change recommendations or predicted points. One saved response per browser.</p>
-  <p class="scout-note">${data.kind==='eye'?'Only rate matches you watched. Judge how they played in their position, then choose the main reason for your rating. For example, a sending-off can explain a poor rating without implying they played poorly throughout the match. Older responses may not include a reason.':'Does this move make sense before the gameweek? This is not a rating of how it turned out.'}</p></div>`;
+  <p class="scout-note">${data.kind==='eye'?'Only rate matches you watched. Judge how they played in their position, then choose the main reason for your rating. For example, a sending-off can explain a poor rating without implying they played poorly throughout the match. Older responses may not include a reason.':data.kind==='captain'?'Would you trust this captain choice? Use what you have watched, their playing time or the fixture. Vote before the deadline; judge the decision, not the eventual result.':'Does this move make sense before the gameweek? This is not a rating of how it turned out.'}</p></div>`;
 }
 function feedbackForm(data) {
   const e=scoutEscape;
@@ -1276,7 +1276,7 @@ function feedbackForm(data) {
   const counts=Object.entries(data.counts).filter(([field])=>field!=='reason').map(([field,values])=>`<p class="scout-note">${field==='performance'?'Performance':field==='factor'?'Main reason':field==='involvement'?'Attacking involvement':'Suggestion'}: ${Object.entries(values).map(([label,n])=>`${e(feedbackLabels[label])}: ${n}`).join(' · ')}</p>`).join('');
   return `<div class="feedback-heading"><p><strong>${e(data.context.title)}</strong>${data.context.kickoff?`<br/><span class="scout-note">${e(new Date(data.context.kickoff).toLocaleDateString("en-GB"))}</span>`:""}</p><button type="button" class="feedback-help-toggle" aria-label="About this feedback" aria-expanded="false" onclick="toggleFeedbackHelp(this)"><span class="information-icon" aria-hidden="true">i</span></button></div>${feedbackHelpPanel(data)}<p class="scout-note">${data.total} response${data.total===1?'':'s'} · Community opinions, not verified results.</p>${counts}
     ${data.closed?'<p>Feedback is now closed for this item.</p>':`<form onsubmit="saveScoutFeedback(event,this)">
-    ${data.kind==='eye'?`${field('performance','How did they play overall?',['poor','average','good'])}${field('factor','What most influenced your rating?',['overall','minutes','injury','sending_off','mistake','other'])}`:`${field('verdict','What do you think?',['sensible','unsure','disagree'])}${field('reason','What influenced your answer?',['none','form','minutes','fixtures','budget','team_fit','other'])}`}
+    ${data.kind==='eye'?`${field('performance','How did they play overall?',['poor','average','good'])}${field('factor','What most influenced your rating?',['overall','minutes','injury','sending_off','mistake','other'])}`:`${field('verdict','What do you think?',['sensible','unsure','disagree'])}${field('reason','What influenced your answer?',data.kind==='captain'?['none','form','minutes','fixtures','eye_test','history','other']:['none','form','minutes','fixtures','budget','team_fit','other'])}`}
     <button type="submit">${data.own?'Update feedback':'Save feedback'}</button></form>`}<p class="feedback-status scout-note" role="status"></p>`;
 }
 async function loadScoutFeedback(panel, key) {
@@ -1344,6 +1344,7 @@ function renderScoutIQ() {
     <h3>Five-gameweek lineup plan</h3><p class="scout-note">${e(d.lineup_basis)} Later weeks assume players remain available. Check team news before each deadline.</p>
     <div class="scout-tabs" role="tablist" aria-label="Gameweek">${d.lineups.map((l,i)=>`<button type="button" role="tab" aria-selected="${i===scoutGwIndex}" onclick="selectScoutGw(${i})">GW${l.gw}</button>`).join('')}</div>
     ${renderScoutPitch(lineup,step)}
+    ${feedbackControl("captain",lineup.feedback_id)}
     <p class="scout-note">${e(lineup.captaincy_basis || "")}</p>
     <p class="scout-note">Bench: reserve goalkeeper, then substitute priority. Check availability flags before each deadline.</p>
     <h3 style="margin-top:20px">Your squad: hold, sell or monitor</h3>

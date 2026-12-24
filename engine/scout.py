@@ -149,12 +149,14 @@ def captain_preference(player_id, history=None, last_captain_id=None):
                + .15 * vice_share + (.025 if player_id == history.get('_last_vice_id') else 0))
 
 
-def apply_planned_captaincy(lineup, squad, elements, summaries, completed, history=None, last_captain_id=None):
+def apply_planned_captaincy(lineup, squad, elements, summaries, completed, history=None, last_captain_id=None, *, form_mode="current", include_ranking=False):
     """Week-specific captain preference, independent of transfer and XI ratings.
 
     A provisional ranking, not a calibrated points forecast. Use only completed
     observations and actual manager choices; never recycle ep_next for later weeks.
     """
+    if form_mode not in ("current", "season"):
+        raise ValueError("Unknown captaincy experiment")
     history = history or {}
     samples = max(1, number(history.get('_samples')))
     starters = {p['id'] for p in lineup['starting_xi']}
@@ -179,6 +181,9 @@ def apply_planned_captaincy(lineup, squad, elements, summaries, completed, histo
         # Reduce the influence of a very short run of high-scoring appearances.
         recent_weight = .5 * min(1, minutes / 540)
         rate = recent_weight * recent_rate + (1 - recent_weight) * season_rate
+        if form_mode == "season":
+            adjustment = max(-.10, min(.10, .20 * min(1, minutes / 540) * (recent_rate / season_rate - 1))) if season_rate > 0 else 0
+            rate = season_rate * (1 + adjustment)
         expected_minutes = minutes / len(rows)
         starts = sum(min(1, max(0, number(r.get('starts')))) if r.get('starts') is not None
                      else float(number(r.get('minutes')) >= 60) for r in rows) / len(rows)
@@ -191,6 +196,8 @@ def apply_planned_captaincy(lineup, squad, elements, summaries, completed, histo
         bonus = captain_preference(player['id'], history, last_captain_id)
         ranked.append((merit + bonus, merit, -player['id'], player['id']))
     ranked.sort(reverse=True)
+    if include_ranking:
+        lineup['ranking'] = [{'id': r[3], 'score': r[0], 'merit': r[1], 'preference': r[0]-r[1]} for r in ranked]
     lineup['captain_id'] = ranked[0][3] if ranked else None
     lineup['vice_captain_id'] = ranked[1][3] if len(ranked) > 1 else None
     lineup['captaincy_basis'] = 'Later-gameweek captain choices account for fixtures, likely playing time and recent captain and vice-captain choices. These are provisional, not predicted points.'

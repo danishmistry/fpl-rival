@@ -1,0 +1,37 @@
+name: Capture Scout IQ before deadline
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Capture outside the final 24 hours (still before the deadline)'
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: scout-predeadline-archive
+  cancel-in-progress: false
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Save private snapshot to Neon through the app
+        env:
+          FPL_RIVAL_URL: ${{ secrets.FPL_RIVAL_URL }}
+          SCOUT_ADMIN_TOKEN: ${{ secrets.SCOUT_ADMIN_TOKEN }}
+          FPL_ENTRY_ID: ${{ vars.FPL_ENTRY_ID || '1002397' }}
+          FORCE_CAPTURE: ${{ inputs.force }}
+        run: |
+          if [ "$FORCE_CAPTURE" = "true" ]; then
+            python scripts/scout_archive.py capture --force
+          else
+            python scripts/scout_archive.py capture
+          fi
