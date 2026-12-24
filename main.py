@@ -754,3 +754,35 @@ async def review_scout_feedback(request: Request, kind: str = '', page: int = Qu
         return JSONResponse(result, headers={'Cache-Control': 'no-store'})
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+
+
+@app.post('/api/scout/archive/capture')
+async def capture_scout_archive(request: Request, entry_id: int = Query(..., gt=0), force: bool = False):
+    _require_scout_publisher(request)
+    from engine.scout_archive import capture
+    try:
+        return await capture(entry_id, calc_free_transfers, force)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=503, detail='Archive capture failed. No successful capture was confirmed; please retry.')
+
+
+@app.get('/api/scout/archive')
+async def list_scout_archive(request: Request, entry_id: int = Query(..., gt=0), page: int = Query(1, ge=1)):
+    _require_scout_publisher(request)
+    from engine.scout_archive import listing
+    from fastapi.responses import JSONResponse
+    return JSONResponse(await asyncio.to_thread(listing, entry_id, page), headers={'Cache-Control': 'no-store'})
+
+
+@app.get('/api/scout/archive/{archive_id}')
+async def download_scout_archive(archive_id: str, request: Request):
+    _require_scout_publisher(request)
+    from engine.scout_archive import download
+    from fastapi.responses import JSONResponse
+    try:
+        data = await asyncio.to_thread(download, archive_id)
+        return JSONResponse(data, headers={'Cache-Control': 'no-store'})
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
