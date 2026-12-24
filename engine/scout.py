@@ -138,6 +138,17 @@ def choose_lineup(players, gw):
             'score':round(best[0],2)}
 
 
+def captain_preference(player_id, history=None, last_captain_id=None):
+    """Actual vice-captain choices are weaker preferences, never projected points."""
+    history = history or {}
+    samples = max(1, number(history.get('_samples')))
+    captain_share = min(1, max(0, number(history.get(player_id)) / samples))
+    vice_counts = history.get('_vice_counts') or {}
+    vice_share = min(1, max(0, number(vice_counts.get(player_id)) / samples))
+    return min(.5, .4 * captain_share + (.1 if player_id == last_captain_id else 0)
+               + .15 * vice_share + (.025 if player_id == history.get('_last_vice_id') else 0))
+
+
 def apply_planned_captaincy(lineup, squad, elements, summaries, completed, history=None, last_captain_id=None):
     """Week-specific captain preference, independent of transfer and XI ratings.
 
@@ -177,13 +188,12 @@ def apply_planned_captaincy(lineup, squad, elements, summaries, completed, histo
         merit = rate * expected_minutes / 90 * (.75 + .25 * starts) * fixture_weight * availability
         if merit <= 0 or not math.isfinite(merit):
             continue
-        share = min(1, max(0, number(history.get(player['id'])) / samples))
-        bonus = .4 * share + (.1 if player['id'] == last_captain_id else 0)
+        bonus = captain_preference(player['id'], history, last_captain_id)
         ranked.append((merit + bonus, merit, -player['id'], player['id']))
     ranked.sort(reverse=True)
     lineup['captain_id'] = ranked[0][3] if ranked else None
     lineup['vice_captain_id'] = ranked[1][3] if len(ranked) > 1 else None
-    lineup['captaincy_basis'] = 'Later-gameweek captain choices account for fixtures, likely playing time and recent captain choices. These are provisional, not predicted points.'
+    lineup['captaincy_basis'] = 'Later-gameweek captain choices account for fixtures, likely playing time and recent captain and vice-captain choices. These are provisional, not predicted points.'
     return lineup
 
 
@@ -206,16 +216,15 @@ def apply_upcoming_captaincy(lineup, squad, elements, history=None, last_captain
             continue
         if not math.isfinite(estimate):
             continue
-        share = min(1, max(0, number(history.get(player['id'])) / samples))
-        bonus = .4 * share + (.1 if player['id'] == last_captain_id else 0)
+        bonus = captain_preference(player['id'], history, last_captain_id)
         ranked.append((estimate + bonus, estimate, -player['id'], player['id']))
     if ranked:
         ranked.sort(reverse=True)
         lineup['captain_id'] = ranked[0][3]
         lineup['vice_captain_id'] = ranked[1][3] if len(ranked) > 1 else None
-        lineup['captaincy_basis'] = 'Next-gameweek predicted points, with up to 0.5 preference points for recent captain choices. This preference does not increase predicted points.'
+        lineup['captaincy_basis'] = 'Next-gameweek predicted points, with up to 0.5 preference points for recent captain and vice-captain choices. This preference does not increase predicted points.'
     else:
-        lineup['captaincy_basis'] = 'Predicted points unavailable for eligible starters; fixtures, likely playing time and recent captain choices provide a provisional fallback.'
+        lineup['captaincy_basis'] = 'Predicted points unavailable for eligible starters; fixtures, likely playing time and recent captain and vice-captain choices provide a provisional fallback.'
     return lineup
 
 

@@ -91,7 +91,7 @@ async def _get_cached_picks(entry_id: int, gw: int, is_finalized: bool) -> dict 
 
 
 async def build_captain_history(
-    entry_id: int, picks_gw: int, current_gw: int, window: int = 3,
+    entry_id: int, picks_gw: int, current_gw: int, window: int = 3, *, include_vice: bool = False,
 ) -> tuple[dict, int | None]:
     # Preserve the existing history window: the weeks before picks_gw.
     gws = list(range(max(1, picks_gw - window), picks_gw))
@@ -102,6 +102,7 @@ async def build_captain_history(
         for gw in gws
     ))
     history = {}
+    vice_counts = {}
     last_captain_id = None
     samples = 0
     for gw, data in zip(gws, results):
@@ -109,6 +110,11 @@ async def build_captain_history(
         if not picks:
             continue
         samples += 1
+        if include_vice:
+            vice = next((p.get('element') for p in picks if p.get('is_vice_captain')), None)
+            if vice is not None:
+                vice = int(vice)
+                vice_counts[vice] = vice_counts.get(vice, 0) + 1
         cap_pick = next((p for p in picks if p.get("is_captain")), None)
         if cap_pick and cap_pick.get("element") is not None:
             cid = int(cap_pick["element"])
@@ -117,6 +123,8 @@ async def build_captain_history(
                 last_captain_id = cid
     if samples:
         history["_samples"] = samples
+    if include_vice:
+        history['_vice_counts'] = vice_counts
     return history, last_captain_id
 
 
@@ -369,13 +377,18 @@ async def get_scout_plan(entry_id: int):
         if picks.get("active_chip") == "freehit":
             raise HTTPException(status_code=409, detail="Your latest published squad is a temporary Free Hit team. Scout IQ needs your permanent squad; retry once it is published.")
         fts = calc_free_transfers(history.get("chips", []), transfers, target_gw=start)
-        captain_history, _ = await build_captain_history(entry_id, current, current, window=5)
+        captain_history, _ = await build_captain_history(entry_id, current, current, window=5, include_vice=True)
         # Include the latest published choice without fetching that week again.
         latest = next((p.get("element") for p in picks.get("picks", []) if p.get("is_captain")), None)
         if latest is not None:
             latest = int(latest)
             captain_history[latest] = captain_history.get(latest, 0) + 1
             captain_history["_samples"] = captain_history.get("_samples", 0) + 1
+        latest_vice = next((p.get('element') for p in picks.get('picks', []) if p.get('is_vice_captain')), None)
+        captain_history['_last_vice_id'] = int(latest_vice) if latest_vice is not None else None
+        if latest_vice is not None:
+            vice_counts = captain_history.setdefault('_vice_counts', {})
+            vice_counts[int(latest_vice)] = vice_counts.get(int(latest_vice), 0) + 1
         result = await generate_scout(bootstrap, picks, fts, start,
                                       captain_history=captain_history, last_captain_id=latest)
         response = {"entry_id": entry_id, "source_gw": current, **public_scout_response(result)}
