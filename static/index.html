@@ -505,8 +505,12 @@
 
 /* Give the controls and loading feedback breathing room. */
 #leagueBar { padding:20px 0 12px; column-gap:14px; row-gap:18px; }
-#leagueBar .league-field { padding-bottom:34px; }
+#leagueBar .league-field { padding-bottom:22px; }
 #leagueBar .league-loading { bottom:2px; }
+#gameweekDeadline { flex-basis:100%; display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:10px 14px; border:1px solid var(--border); border-radius:10px; background:var(--card); font-size:.85rem; }
+#gameweekDeadline[hidden] { display:none; }
+#deadlineRemaining { color:var(--accent); }
+#gameweekDeadline.deadline-passed #deadlineRemaining { color:var(--muted); }
 #status { margin-top:8px; margin-bottom:22px; line-height:1.6; }
 @media(max-width:640px) { #leagueBar { padding-top:16px; row-gap:14px; } }
 
@@ -598,6 +602,7 @@
     <button type="button" onclick="shareCurrentLeague()">Share league</button>
     <button type="button" onclick="changeSharedTeam()">Change team</button>
     </div>
+    <div id="gameweekDeadline" hidden><strong id="deadlineHeading"></strong><time id="deadlineTime"></time><span id="deadlineRemaining"></span></div>
   </div>
 
 <div class="helper-panel" id="teamIdHelper">
@@ -979,6 +984,7 @@ function onLeagueChange(leagueId) {
       cachedData = lastData = null;
       resetH2H();
       leagueBar.style.display = 'none';
+      clearGameweekDeadline();
       activeTeamId = teamId;
       scoutRequestId++;
       scoutData = null;
@@ -1028,6 +1034,29 @@ function onLeagueChange(leagueId) {
       }
     }
 
+    let deadlineTimer=null;
+    function clearGameweekDeadline() {
+      if(deadlineTimer!==null)clearInterval(deadlineTimer);
+      deadlineTimer=null;
+      document.getElementById('gameweekDeadline').hidden=true;
+    }
+    function renderGameweekDeadline(gw,value) {
+      clearGameweekDeadline();
+      const box=document.getElementById('gameweekDeadline'),time=document.getElementById('deadlineTime'),remaining=document.getElementById('deadlineRemaining');
+      box.hidden=false;box.classList.remove('deadline-passed');
+      document.getElementById('deadlineHeading').textContent=`GW${gw} deadline`;
+      const timestamp=value?Date.parse(value):NaN;
+      if(!Number.isFinite(timestamp)) { time.removeAttribute('datetime');time.textContent='Deadline unavailable — check Fantasy Premier League.';remaining.textContent='';return; }
+      time.dateTime=new Date(timestamp).toISOString();
+      time.textContent=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'short'}).format(new Date(timestamp))+' (UK time)';
+      const update=()=>{
+        const delta=timestamp-Date.now();
+        if(delta<=0){remaining.textContent='Deadline passed';box.classList.add('deadline-passed');if(deadlineTimer!==null)clearInterval(deadlineTimer);deadlineTimer=null;return;}
+        const minutes=Math.floor(delta/60000),days=Math.floor(minutes/1440),hours=Math.floor(minutes%1440/60);
+        remaining.textContent=minutes<1?'Less than a minute remaining':`${days?days+'d ':''}${hours?hours+'h ':''}${minutes%60}m remaining`;
+      };
+      update();if(timestamp>Date.now())deadlineTimer=setInterval(update,30000);
+    }
     function setLeagueLoading(loading) {
       document.getElementById('leagueLoading').hidden = !loading;
     }
@@ -1040,6 +1069,7 @@ function onLeagueChange(leagueId) {
       const targetGw = Number(document.getElementById('targetGw').value);
       const status = document.getElementById('status');
       document.getElementById('tbody').innerHTML = '';
+      clearGameweekDeadline();
       setLeagueLoading(Boolean(leagueId));
       if (!leagueId) return;
       status.classList.remove('error');
@@ -1055,6 +1085,7 @@ function onLeagueChange(leagueId) {
           throw new Error('Response does not match the selected league/gameweek');
         }
         cachedData = lastData = data;
+        renderGameweekDeadline(data.target_gw,data.gameweek_deadline);
         rememberLastTeam(data);
         document.getElementById('leagueTitle').textContent =
           `${data.league_name || 'League ' + data.league_id} • GW${data.target_gw} ${data.is_prediction ? 'Predicted' : 'Actual'}`;
@@ -1520,7 +1551,7 @@ function openSharedLeague(id) {
   document.getElementById('returningTeam').hidden=true;
   sharedLeagueId=String(id);sharedPage=1;
   ++discoveryRequestId;++leagueRequestId;++scoutRequestId;
-  activeTeamId=null;cachedData=lastData=scoutData=null;resetH2H();setLeagueLoading(false);
+  activeTeamId=null;cachedData=lastData=scoutData=null;resetH2H();setLeagueLoading(false);clearGameweekDeadline();
   document.getElementById('tbody').innerHTML='';
   document.getElementById('scoutPanel').hidden=true;
   document.getElementById('leagueBar').style.display='none';

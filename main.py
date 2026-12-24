@@ -352,6 +352,7 @@ async def get_league_dashboard(
         "teams": teams,
         "viewer_team": viewer_team,
         "viewer_team_error": viewer_team_error,
+        "gameweek_deadline": next((e.get("deadline_time") for e in events if e["id"] == target_gw), None),
         "rank_basis": "Current mini-league rank (not historical rank)",
         "points_projection": _next_points_projection(bootstrap) if is_prediction else None,
     }
