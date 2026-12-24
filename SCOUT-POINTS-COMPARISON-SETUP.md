@@ -1,3 +1,15 @@
+## Comparison action audit
+
+Compatible data refreshes now preserve your trial squad, lineup, captaincy, undo history and budget settings. This covers Refresh League, Refresh plan, league/target-week reloads and turning Scout IQ off/on while the team, upcoming gameweek and published squad are unchanged. Updated estimates and prices still load; manual budget inputs are retained. A different team, upcoming gameweek, published squad or incompatible player catalogue resets the plan with a visible message. Full browser reloads and closing the page still clear the in-memory trial.
+
+Undo clears pending player/replacement selections. Choosing an already assigned captain role or the same starting point makes no change and adds no misleading Undo step. The automatic-selection button explicitly says it changes both lineup and captains. Reset and changing Start from intentionally restore the selected source lineup; Undo can reverse these actions. Selecting the existing vice as captain swaps their roles. Selling or benching a captain transfers the role to the incoming player.
+
+Search, outgoing-player selection, budget/free-transfer/selling-price edits, opening or closing panels, tabs, five-week pitch navigation, rejected transfers/swaps and the deadline lock preserve the current lineup. Live recommendations and scoring are unchanged.
+
+## Preserve choices after transfers
+
+Trial transfers now preserve your starting XI, captain and vice-captain. The replacement takes the outgoing player’s place and any captain role they held. Auto-pick lineup and captains remains an explicit option. Undo restores the exact previous lineup and roles. This package also includes the earlier published-lineup and Scout-plan fixes. Deploy all three code files together.
+
 ## Scout plan captaincy correction
 
 The Scout IQ comparison card and Start from Scout IQ now retain the actual upcoming Scout starting XI, captain and vice-captain. The no-changes baseline fix is also included. Deploy all three code files together, then refresh League. No scoring or recommendation engine change is included.
@@ -50,7 +62,7 @@ Select a player to sell, search for a replacement by name or club, tap a visible
 
 The cards show estimated points, the difference versus no transfers, the number of transfers, points hits, captain/vice and estimated money left. You can expand each card to see its starting eleven.
 
-Expand **Choose your starters and captain** to see all 15 players as blocks: 11 on the pitch and four substitutes beneath it. Tap a starter, then a substitute to swap them, or start by tapping a substitute. Only legal formations are accepted. Tap a starter and choose **Make captain** or **Make vice-captain**. Choosing the current vice as captain swaps their roles. The Close button dismisses the player actions. This works with taps/clicks and keyboard buttons; dragging is not required. **Pick lineup automatically** restores the automatic lineup. Transfers also reselect your lineup automatically.
+Expand **Choose your starters and captain** to see all 15 players as blocks: 11 on the pitch and four substitutes beneath it. Tap a starter, then a substitute to swap them, or start by tapping a substitute. Only legal formations are accepted. Tap a starter and choose **Make captain** or **Make vice-captain**. Choosing the current vice as captain swaps their roles. The Close button dismisses the player actions. This works with taps/clicks and keyboard buttons; dragging is not required. **Auto-pick lineup and captains** restores the automatic lineup. Transfers preserve all unaffected lineup and captain choices. The incoming player takes the sold player’s starting/bench place and inherits their captain or vice role if applicable.
 
 **Undo plan change** reverses squad/lineup changes. **Reset this plan** restores the selected starting squad. Changing the starting point resets your trial changes. Bank and selling-price corrections apply to all scenarios and are kept when resetting a plan.
 
@@ -58,7 +70,7 @@ Trial changes survive switching the five-gameweek tabs but reset when you refres
 
 ## How the comparison stays fair
 
-No changes and Your plan (when starting from My published squad) preserve the published lineup and captain roles. Scout IQ’s transfer scenario and its starting point preserve the upcoming Scout IQ lineup, captain and vice-captain. New trial transfers and the automatic-lineup button use these selection rules: prefer players not flagged out, then use the highest FPL next-gameweek point estimates in a legal starting eleven. The highest-estimated outfield player is captain and the next is vice. If there are too few available players for a legal eleven, the editor uses the remaining squad and flags availability concerns.
+No changes and Your plan (when starting from My published squad) preserve the published lineup and captain roles. Scout IQ’s transfer scenario and its starting point preserve the upcoming Scout IQ lineup, captain and vice-captain. Only the automatic-lineup button uses these selection rules: prefer players not flagged out, then use the highest FPL next-gameweek point estimates in a legal starting eleven. The highest-estimated outfield player is captain and the next is vice. If there are too few available players for a legal eleven, the editor uses the remaining squad and flags availability concerns.
 
 **This comparison evaluates the actual upcoming Scout IQ lineup and captaincy.** It uses FPL next-gameweek estimates to calculate points for that lineup. It does not replace or change the five-week recommendations, captain experiments, archived snapshots or H2H scenario.
 

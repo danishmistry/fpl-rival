@@ -78,6 +78,14 @@ function transfer(data,ids,outId,inId,settings){
  if(check.error)throw Error(check.error);
  return next;
 }
+function lineupAfterTransfer(line,outId,inId){
+ if(!line)return line;
+ const next=clone(line);
+ next.xi=next.xi.map(id=>id===outId?inId:id);
+ if(next.captain===outId)next.captain=inId;
+ if(next.vice===outId)next.vice=inId;
+ return next;
+}
 let state=null,host=null,deadlineTimer=null;
 const money=n=>known(n)?'£'+(n/10).toFixed(1)+'m':'Unknown';
 const points=n=>known(n)?n.toFixed(1):'Unavailable';
@@ -85,11 +93,26 @@ function expired(){return state&&Number.isFinite(Date.parse(state.data.deadline)
 function init(data){
  state={data,ids:[...data.current_ids],base:'current',settings:{bank:data.bank,fts:data.free_transfers,sales:{...data.selling_prices}},line:publishedLineup(data),undo:[],message:'',out:data.current_ids[0],search:'',budgetOpen:false,lineupOpen:false,selected:null,incoming:null,pitchError:''};
 }
+function canKeepPlan(data){
+ if(!state||String(state.data.entry_id)!==String(data.entry_id)||state.data.gw!==data.gw||state.data.source_gw!==data.source_gw)return false;
+ const sameSquad=(a,b)=>a.length===b.length&&a.every(id=>b.includes(id));
+ if(!sameSquad(state.data.current_ids,data.current_ids))return false;
+ const players=catalogue(data),oldPlayers=catalogue(state.data);
+ return [state.ids,...state.undo.map(item=>item.ids)].every(ids=>ids.every(id=>players.has(id)&&players.get(id).position===oldPlayers.get(id)?.position));
+}
 function mount(element,data){
  if(element===host&&state?.data===data&&element?.querySelector('.compare-panel'))return;
  host=element;if(!host)return;
  if(!data||!data.available){host.innerHTML=`<section class="compare-panel"><h3>Compare your options</h3><p>${esc(data?.reason||'Refresh League after updating the app to load the points comparison.')}</p></section>`;return;}
- if(!state||state.data!==data)init(data);
+ if(!state)init(data);
+ else if(state.data!==data){
+  if(canKeepPlan(data)){
+   state.data=data;state.selected=null;state.incoming=null;state.pitchError='';
+   state.message='Data refreshed. Your trial lineup, captain choices and budget settings have been kept.';
+  }else{
+   init(data);state.message='A new team, gameweek or published squad was loaded. Your trial plan has been reset.';
+  }
+ }
  render();
  if(deadlineTimer!==null)clearInterval(deadlineTimer);
  let wasExpired=expired();
@@ -136,7 +159,7 @@ function render(){
  <p id="compareStatus" class="compare-warning" role="status" aria-live="polite">${e(state.message)}</p>
  <div class="compare-controls"><label>Start from<select id="compareBase"><option value="current" ${state.base==='current'?'selected':''}>My published squad</option><option value="scout" ${state.base==='scout'?'selected':''}>Scout IQ plan</option></select></label>
  <button type="button" id="compareReset">Reset this plan</button><button type="button" id="compareUndo" ${state.undo.length?'':'disabled'}>Undo plan change</button></div>
- <p class="scout-note">Changing the starting point resets your trial changes. Moves inherited from Scout count towards your total transfers and any hits. Plans reset when you refresh League.</p>
+ <p class="scout-note">Changing the starting point resets your trial changes. Moves inherited from Scout count towards your total transfers and any hits. Refreshing data for the same team, upcoming gameweek and published squad keeps your trial choices and budget settings. A new team, gameweek or published squad starts a fresh plan. Reloading or closing this page clears the trial.</p>
  <details id="compareBudget" ${state.budgetOpen?'open':''}><summary>Check bank, free transfers and selling prices</summary><p class="scout-note">These settings apply to all three comparisons. Bank and free transfers start from public data. Selling prices start at current market prices and may overstate what you receive. Enter the amounts shown in FPL for an accurate budget check. No chip is assumed.</p>
  <div class="compare-controls"><label>Money in bank (£m)<input id="compareBank" type="number" min="0" max="100" step="0.1" value="${known(state.settings.bank)?(state.settings.bank/10).toFixed(1):''}"></label>
  <label>Free transfers<select id="compareFts">${[0,1,2,3,4,5].map(n=>`<option value="${n}" ${n===state.settings.fts?'selected':''}>${n}</option>`).join('')}</select></label></div>
@@ -148,8 +171,8 @@ function render(){
  <p id="compareReplacementHelp" class="scout-note">Choose a player to sell first. Matching replacements appear above; tap one, then Try transfer. Only the same position is shown. Prices and squad rules are checked before the move is applied.</p>
  <div class="compare-moves"><h4>Your transfers</h4>${own.bought.length?`<ul>${netMoves.map(move=>`<li>${e(players.get(move.out).name)} → ${e(players.get(move.in)?.name)}</li>`).join('')}</ul>`:'<p>No transfers selected.</p>'}</div>
  <details id="compareLineup" ${state.lineupOpen?'open':''}><summary>Choose your starters and captain</summary>
- <p class="scout-note">Tap a player on the pitch, then a substitute to swap them. You can also start with a substitute. Tap a starter to make them captain or vice-captain. Transfers reselect your lineup automatically.</p>
- <div class="compare-controls"><button type="button" id="compareAuto">Pick lineup automatically</button><strong>${own.lineup?[2,3,4].map(pos=>own.lineup.xi.filter(id=>players.get(id).position===pos).length).join('–'):''}</strong></div>
+ <p class="scout-note">Tap a player on the pitch, then a substitute to swap them. You can also start with a substitute. Tap a starter to make them captain or vice-captain. Transfers keep your lineup and captain choices. A replacement takes the sold player’s starting or bench place and inherits their captain role, if any. Use Auto-pick lineup and captains only when you want all selections recalculated.</p>
+ <div class="compare-controls"><button type="button" id="compareAuto">Auto-pick lineup and captains</button><strong>${own.lineup?[2,3,4].map(pos=>own.lineup.xi.filter(id=>players.get(id).position===pos).length).join('–'):''}</strong></div>
  ${pitchMarkup(own.lineup,players)}
  </details>
  </fieldset></section>`;
@@ -205,13 +228,14 @@ function setPitchCaptain(key){
  act(()=>{
   const id=state.selected,other=key==='captain'?'vice':'captain';
   if(!state.line?.xi.includes(id))throw Error('Choose a player on the pitch first.');
+  if(state.line[key]===id)return;
   checkpoint();if(state.line[other]===id)state.line[other]=state.line[key];state.line[key]=id;
  },'pitch');
 }
 function bind(){
- control('compareBase').onchange=e=>act(()=>{checkpoint();state.base=e.target.value;state.ids=[...(state.base==='scout'?state.data.scout_ids:state.data.current_ids)];state.line=state.base==='current'?publishedLineup(state.data):scoutLineup(state.data);state.search='';state.selected=null;state.incoming=null;});
+ control('compareBase').onchange=e=>act(()=>{if(state.base===e.target.value)return;checkpoint();state.base=e.target.value;state.ids=[...(state.base==='scout'?state.data.scout_ids:state.data.current_ids)];state.line=state.base==='current'?publishedLineup(state.data):scoutLineup(state.data);state.search='';state.selected=null;state.incoming=null;});
  control('compareReset').onclick=()=>act(()=>{checkpoint();state.ids=[...(state.base==='scout'?state.data.scout_ids:state.data.current_ids)];state.line=state.base==='current'?publishedLineup(state.data):scoutLineup(state.data);state.search='';state.selected=null;state.incoming=null;});
- control('compareUndo').onclick=()=>act(()=>{const previous=state.undo.pop();if(previous)Object.assign(state,previous);});
+ control('compareUndo').onclick=()=>act(()=>{const previous=state.undo.pop();if(previous){Object.assign(state,previous);state.selected=null;state.incoming=null;state.search='';}});
  control('compareBudget').ontoggle=e=>{state.budgetOpen=e.target.open;};
  control('compareLineup').ontoggle=e=>{state.lineupOpen=e.target.open;};
  const amount=(value,max=1000)=>{if(value.trim()==='')throw Error('Enter a money amount.');const n=Number(value)*10;if(!Number.isFinite(n)||n<0||n>max||Math.abs(n-Math.round(n))>.00001)throw Error('Enter a valid amount in £0.1m steps.');return Math.round(n);};
@@ -220,14 +244,14 @@ function bind(){
  host.querySelectorAll('[data-sale]').forEach(input=>input.onchange=e=>act(()=>{const id=Number(e.target.dataset.sale),max=catalogue(state.data).get(id).price;state.settings.sales[id]=amount(e.target.value,known(max)?max:1000);}));
  control('compareOut').onchange=e=>{state.out=Number(e.target.value);state.incoming=null;filterReplacements();};
  control('compareSearch').oninput=e=>{state.search=e.target.value;filterReplacements();};
- control('compareAdd').onclick=()=>{const incoming=state.incoming;act(()=>{const next=transfer(state.data,state.ids,state.out,incoming,state.settings);checkpoint();state.ids=next;state.line=null;state.search='';state.selected=null;state.incoming=null;state.out=incoming;});};
- control('compareAuto').onclick=()=>act(()=>{checkpoint();state.line=null;state.selected=null;},'pitch');
+ control('compareAdd').onclick=()=>{const incoming=state.incoming;act(()=>{const next=transfer(state.data,state.ids,state.out,incoming,state.settings);const nextLine=lineupAfterTransfer(state.line,state.out,incoming);checkpoint();state.ids=next;state.line=nextLine;state.search='';state.selected=null;state.incoming=null;state.out=incoming;});};
+ control('compareAuto').onclick=()=>act(()=>{const next=autoLineup(state.ids,catalogue(state.data));if(!next)throw Error('A legal lineup could not be selected. Your choices have been kept.');checkpoint();state.line=next;state.selected=null;},'pitch');
  host.querySelectorAll('[data-pitch-player]').forEach(button=>button.onclick=()=>selectPitchPlayer(Number(button.dataset.pitchPlayer)));
  if(control('compareClearPlayer'))control('compareClearPlayer').onclick=()=>act(()=>{state.selected=null;},'pitch');
  if(control('compareMakeCaptain'))control('compareMakeCaptain').onclick=()=>setPitchCaptain('captain');
  if(control('compareMakeVice'))control('compareMakeVice').onclick=()=>setPitchCaptain('vice');
 
 }
-root.ScoutCompare={mount, evaluate, transfer, autoLineup, squadError, lineupError};
+root.ScoutCompare={mount, evaluate, transfer, autoLineup, squadError, lineupError, lineupAfterTransfer};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.ScoutCompare;
 })(typeof window!=='undefined'?window:globalThis);
