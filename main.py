@@ -394,6 +394,11 @@ async def get_scout_plan(entry_id: int):
                                       captain_history=captain_history, last_captain_id=latest)
         response = {"entry_id": entry_id, "source_gw": current, **public_scout_response(result)}
         try:
+            from engine.scout_compare import comparison_inputs
+            response['comparison'] = comparison_inputs(bootstrap, picks, result, entry_id, current, fts)
+        except Exception:
+            response['comparison'] = {'available': False, 'reason': 'The points comparison is temporarily unavailable. Refresh League to retry.'}
+        try:
             from engine.scout_feedback import attach_suggestions
             await asyncio.to_thread(attach_suggestions, response, bootstrap, entry_id)
         except Exception:

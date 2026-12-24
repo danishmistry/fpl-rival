@@ -541,6 +541,37 @@
 .scout-feedback .feedback-help-header .h2h-close { margin:0; padding:4px; }
 .news-team { display:flex; align-items:center; gap:9px; color:var(--muted); font-size:.8rem; }
 .news-team img { width:28px; height:28px; object-fit:contain; flex-shrink:0; }
+
+/* Upcoming-gameweek points comparison. */
+.compare-panel { margin:24px 0; padding:20px; border:1px solid var(--border); border-radius:12px; background:var(--bg); }
+.compare-heading { display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.compare-heading h3 { margin:0; }
+.compare-results { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin:18px 0; }
+.compare-result { min-width:0; border:1px solid var(--border); border-radius:10px; background:var(--card); padding:16px; overflow-wrap:anywhere; }
+.compare-result h4 { margin:0 0 10px; }
+.compare-result p { margin:8px 0; font-size:.85rem; }
+.compare-result .compare-points { font-size:1.65rem; font-weight:700; color:var(--accent); }
+.compare-points span { display:block; font-size:.78rem; font-weight:400; color:var(--muted); }
+.compare-yours { border-color:var(--accent); }
+.compare-delta { font-weight:600; }
+.compare-warning { color:var(--amber); font-size:.85rem; line-height:1.5; }
+.compare-panel summary { cursor:pointer; color:var(--accent); font-size:.85rem; }
+.compare-editor { min-width:0; border:1px solid var(--border); border-radius:10px; margin-top:18px; padding:16px; }
+.compare-editor legend { padding:0 8px; font-weight:600; }
+.compare-editor label { display:flex; flex-direction:column; gap:6px; font-size:.82rem; color:var(--muted); min-width:0; }
+.compare-controls { display:flex; gap:12px; align-items:end; flex-wrap:wrap; margin:12px 0; }
+.compare-controls label { flex:1 1 180px; }
+.compare-editor button { margin:0; font-size:.85rem; }
+.compare-editor button:disabled { opacity:.5; cursor:default; }
+.compare-editor :is(select,input) { width:100%; max-width:100%; min-width:0; box-sizing:border-box; }
+.compare-transfer { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:end; margin-top:18px; }
+.compare-transfer button { justify-self:start; }
+.compare-prices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:12px 0; }
+.compare-moves { padding:8px 0; }
+.compare-moves h4 { margin:8px 0; }
+.compare-moves li { padding:4px 0; font-size:.85rem; }
+@media(max-width:700px) { .compare-results { grid-template-columns:1fr; } .compare-panel { padding:14px; } .compare-editor { padding:12px; } .compare-transfer,.compare-prices { grid-template-columns:1fr; } .compare-controls { align-items:stretch; } .compare-controls button { min-height:42px; } }
+
 </style>
 </head>
 <body>
@@ -737,6 +768,7 @@
     </ul>
   </div>
 </div>
+  <script src="/static/scout-compare.js?v=1"></script>
   <script>
 function toggleHelper() {
       const panel = document.getElementById('helperPanel');
@@ -1383,6 +1415,7 @@ function renderScoutIQ() {
     <div class="scout-grid"><div class="scout-card"><h3>GW${step.gw} · ${e(step.action)}</h3>${transfer}
       <p class="scout-note">${step.fts_before} free transfers before · ${step.transfers_used} used · ${step.fts_after} remaining · ${step.fts_next===null?'Season ends.':`${step.fts_next} available next gameweek.`}<br/>Estimated money available: £${Number(step.bank_before).toFixed(1)}m → £${Number(step.bank_after).toFixed(1)}m.</p></div>
     <div class="scout-card"><h3>Other options</h3>${step.alternatives.length?step.alternatives.map(a=>`<div class="scout-transfer"><p><strong>${e(a.out)} → ${e(a.in)}</strong><br/>${e(a.reason)}<br/><span class="scout-note">${e(a.affordability)}</span></p>${feedbackControl("suggestion",a.feedback_id)}${feedbackControl("eye",a.in_id)}</div>`).join(''):'No other suitable transfers found among the players checked.'}</div></div>
+    <div id="scoutComparison"></div>
     <h3>Five-gameweek lineup plan</h3><p class="scout-note">${e(d.lineup_basis)} Later weeks assume players remain available. Check team news before each deadline.</p>
     <div class="scout-tabs" role="tablist" aria-label="Gameweek">${d.lineups.map((l,i)=>`<button type="button" role="tab" aria-selected="${i===scoutGwIndex}" onclick="selectScoutGw(${i})">GW${l.gw}</button>`).join('')}</div>
     ${renderScoutPitch(lineup,step)}
@@ -1396,6 +1429,9 @@ function renderScoutIQ() {
     <p class="scout-note">${p.weeks.map(w=>`GW${w.gw}: ${fixtureText(w)}`).join('<br/>')}</p>
     <div class="scout-card-actions"><details class="scout-information" name="scout-player-information"><summary><span class="information-icon" aria-hidden="true">i</span><span>Information</span></summary><p class="scout-note">${e(p.underlying)}</p></details>${feedbackControl("eye",p.id)}</div></article>`).join('')}</div>
     `;
+  const comparison=document.getElementById('scoutComparison');
+  if(typeof ScoutCompare!=='undefined')ScoutCompare.mount(comparison,d.comparison);
+  else if(comparison)comparison.textContent='The points comparison could not load. Refresh the page to retry.';
 }
 
     function renderTable() {
