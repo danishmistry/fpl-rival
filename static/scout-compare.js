@@ -187,7 +187,8 @@ function filterReplacements(){
   .sort((a,b)=>a.name.localeCompare(b.name,'en',{sensitivity:'base'})||a.id-b.id);
  if(!options.some(p=>p.id===state.incoming))state.incoming=null;
  control('compareMatchCount').textContent=options.length?`${options.length} ${positions[position]?.toLowerCase()} replacement${options.length===1?'':'s'} for ${out.name}. Tap a result to select it.`:`No ${positions[position]?.toLowerCase()} replacements match. Try another name, or change the player you are selling.`;
- control('compareMatches').innerHTML=options.map(p=>`<button type="button" class="compare-match" data-replacement="${p.id}" aria-pressed="${p.id===state.incoming}"><span><strong>${esc(p.name)}</strong><small>${esc(p.club_name||p.club)}${availability(p)?'':' · Flagged out'}</small></span><span>${money(p.price)} · ${known(p.points)?p.points.toFixed(1)+' pts':'No estimate'}</span></button>`).join('');
+ control('compareMatches').innerHTML=options.map(p=>`<button type="button" class="compare-match" data-replacement="${p.id}" aria-pressed="${p.id===state.incoming}"><span class="compare-player-identity">${Number.isInteger(p.club_code)&&p.club_code>0?`<img class="compare-club-badge" src="https://resources.premierleague.com/premierleague/badges/t${p.club_code}.svg" alt="" loading="lazy" width="28" height="28">`:''}<span class="compare-player-text"><strong>${esc(p.name)}</strong><small>${esc(p.club_name||p.club)}${availability(p)?'':' · Flagged out'}</small></span></span><span>${money(p.price)} · ${known(p.points)?p.points.toFixed(1)+' pts':'No estimate'}</span></button>`).join('');
+ host.querySelectorAll('.compare-club-badge').forEach(img=>{img.onerror=()=>{img.hidden=true;};});
  host.querySelectorAll('[data-replacement]').forEach(button=>button.onclick=()=>{
    if(expired())return;
    state.incoming=Number(button.dataset.replacement);

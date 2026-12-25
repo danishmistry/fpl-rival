@@ -1,4 +1,5 @@
 """Scout IQ preview: explainable five-GW advice, independent of rival prediction."""
+from engine.scout_risk import order_candidates
 from engine.scout_inputs import relevant, apply_to_player
 from engine.scout_store import published_inputs as load_inputs
 import asyncio
@@ -235,7 +236,10 @@ def apply_upcoming_captaincy(lineup, squad, elements, history=None, last_captain
     return lineup
 
 
-def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw, reviewed_items=None, now=None, captain_history=None, last_captain_id=None):
+def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw, reviewed_items=None, now=None, captain_history=None, last_captain_id=None, risk=1, ownership=None):
+    if risk not in (0, 1, 2):
+        raise ValueError("Invalid risk preference")
+    ownership = ownership or {}
     reviewed_items=reviewed_items or []
     weeks=list(range(start_gw,min(38,start_gw+4)+1))
     if not weeks:
@@ -306,7 +310,7 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw, review
                                        'market_bank_after':round((bank-cost)/10,1),'cost_tenths':cost,
                                        'reason':f"{incoming['ppg']:.1f} points per gameweek recently; {incoming['minutes']} minutes per match on average; {incoming['consistency']:.0%} of gameweeks checked returned at least 4 points.",
                                        'affordability':'Check your exact selling price and available money in Fantasy Premier League before making this move.'})
-            candidates.sort(key=lambda c:(c['rating_gain'],c['week_gain']),reverse=True)
+            order_candidates(candidates, risk, ownership)
             if not candidates:
                 break
             move=candidates[0]
@@ -348,7 +352,7 @@ def build_plan(bootstrap, fixtures, summaries, picks_data, fts, start_gw, review
 
 
 
-async def generate_scout(bootstrap,picks_data,fts,start_gw,fetch=public_data, *, captain_history=None, last_captain_id=None):
+async def generate_scout(bootstrap,picks_data,fts,start_gw,fetch=public_data, *, captain_history=None, last_captain_id=None, risk=1, ownership=None):
     owned={p['element'] for p in picks_data.get('picks',[])}
     ids=shortlist(bootstrap.get('elements',[]),owned)
     reviewed=await asyncio.to_thread(load_inputs,{p['id']:p for p in bootstrap.get('elements',[])})
@@ -357,7 +361,7 @@ async def generate_scout(bootstrap,picks_data,fts,start_gw,fetch=public_data, *,
     fixtures=await fetch('fixtures/')
     results=await asyncio.gather(*(fetch(f'element-summary/{pid}/') for pid in sorted(ids)),return_exceptions=True)
     summaries={pid:data for pid,data in zip(sorted(ids),results) if isinstance(data,dict)}
-    result=build_plan(bootstrap,fixtures,summaries,picks_data,fts,start_gw,list(active.values()), captain_history=captain_history, last_captain_id=last_captain_id)
+    result=build_plan(bootstrap,fixtures,summaries,picks_data,fts,start_gw,list(active.values()), captain_history=captain_history, last_captain_id=last_captain_id, risk=risk, ownership=ownership)
     result['review_warnings']=reviewed['warnings']
     result['method'] += " Reviewed podcast tips add players for us to consider, without boosting their rating. Advice to avoid a player, conditional tips and fitness doubts stop us recommending a purchase for the relevant week. Players confirmed out get a zero rating for that week. We use newer team news when reports disagree, but good news does not remove an official injury warning. Old updates expire. News does not change the official points estimates in head-to-head comparisons."
     result['failed_histories']=sum(isinstance(r,Exception) for r in results)

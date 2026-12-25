@@ -359,7 +359,7 @@ async def get_league_dashboard(
 
 
 @app.get("/api/entries/{entry_id}/scout")
-async def get_scout_plan(entry_id: int):
+async def get_scout_plan(entry_id: int, risk: Annotated[int, Query(ge=0, le=2)] = 1, league_id: Annotated[int | None, Query(gt=0)] = None):
     """Public preview. Add server-side authentication/entitlements before charging."""
     if entry_id <= 0:
         raise HTTPException(status_code=400, detail="A valid team ID is required.")
@@ -390,9 +390,19 @@ async def get_scout_plan(entry_id: int):
         if latest_vice is not None:
             vice_counts = captain_history.setdefault('_vice_counts', {})
             vice_counts[int(latest_vice)] = vice_counts.get(int(latest_vice), 0) + 1
+        ownership = {}
+        ownership_info = {'source': 'none', 'message': 'Balanced uses the standard Scout IQ recommendations.'}
+        if risk != 1:
+            from engine.scout_risk import ownership_context
+            async def risk_picks(pid, gw):
+                return await _get_cached_picks(pid, gw, False)
+            ownership, ownership_info = await ownership_context(
+                bootstrap.get('elements', []), entry_id, league_id, current, _shared_league_page, risk_picks)
         result = await generate_scout(bootstrap, picks, fts, start,
-                                      captain_history=captain_history, last_captain_id=latest)
+                                      captain_history=captain_history, last_captain_id=latest,
+                                      risk=risk, ownership=ownership)
         response = {"entry_id": entry_id, "source_gw": current, **public_scout_response(result)}
+        response['risk_preference'] = {'level': risk, **ownership_info}
         try:
             from engine.scout_compare import comparison_inputs
             response['comparison'] = comparison_inputs(bootstrap, picks, result, entry_id, current, fts)

@@ -418,6 +418,9 @@
 .scout-panel[hidden] { display: none; }
 .scout-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
 .scout-heading h2 { font-size:1.2rem; }
+.scout-risk-control { max-width:480px; margin:16px 0; }
+.scout-risk-control input { display:block; width:100%; margin:12px 0 6px; accent-color:var(--accent); }
+.scout-risk-labels { display:flex; justify-content:space-between; font-size:.8rem; color:var(--muted); }
 .scout-heading button { margin-top:0; }
 .scout-preview { font-size:.7rem; color:var(--accent); border:1px solid var(--accent); padding:3px 8px; border-radius:20px; }
 .scout-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:14px; margin:16px 0; }
@@ -581,8 +584,14 @@
 #scoutCompareView .compare-panel { margin:0; }
 .compare-editor input[type="search"] { appearance:none; -webkit-appearance:none; background:var(--card); border:1px solid var(--border); color:var(--text); border-radius:8px; font:inherit; padding:10px 12px; min-height:42px; }
 .compare-search-results { grid-column:1/-1; }
+.change-team-button { height:42px; min-height:42px; padding:10px 18px; margin:0; line-height:1.2; white-space:nowrap; box-sizing:border-box; }
+#sharedMembers { align-items:stretch; grid-auto-rows:1fr; }
+#sharedMembers button { width:100%; height:100%; min-height:64px; margin:0; text-align:left; overflow-wrap:anywhere; }
 .compare-match-list { display:grid; gap:6px; max-height:240px; overflow-y:auto; padding:2px; }
-.compare-editor .compare-match { display:flex; justify-content:space-between; align-items:center; gap:12px; text-align:left; padding:10px 12px; border:1px solid var(--border); border-radius:8px; color:var(--text); background:var(--card); }
+.compare-editor .compare-match { width:100%; box-sizing:border-box; justify-self:stretch; display:flex; justify-content:space-between; align-items:center; gap:12px; text-align:left; padding:10px 12px; border:1px solid var(--border); border-radius:8px; color:var(--text); background:var(--card); }
+.compare-match .compare-player-identity { display:flex; align-items:center; gap:10px; min-width:0; }
+.compare-club-badge { width:28px; height:28px; object-fit:contain; flex:0 0 28px; }
+.compare-match .compare-player-text { min-width:0; white-space:normal; overflow-wrap:anywhere; }
 .compare-match small { color:var(--muted); display:block; margin-top:3px; }
 .compare-match span:last-child { white-space:nowrap; }
 .compare-editor .compare-match[aria-pressed="true"] { border-color:var(--accent); background:#17364b; }
@@ -624,7 +633,7 @@
   <section id="returningTeam" class="scout-panel" hidden aria-labelledby="returningTeamHeading">
     <h2 id="returningTeamHeading">Welcome back</h2>
     <p id="returningTeamLeague" class="scout-note"></p>
-    <div class="news-actions"><button id="continueLastTeam" type="button" onclick="continueLastTeam()">Continue</button><button type="button" onclick="changeLastTeam()">Change team</button></div>
+    <div class="news-actions"><button id="continueLastTeam" type="button" onclick="continueLastTeam()">Continue</button><button type="button" class="change-team-button" onclick="changeLastTeam()">Change team</button></div>
     <p class="scout-note">Remembered on this browser. You can also enter a different team above.</p>
   </section>
   <section id="sharedLeaguePicker" class="scout-panel" hidden aria-labelledby="sharedLeagueHeading">
@@ -662,7 +671,7 @@
     </label>
     <button onclick="loadSelectedLeague()">Refresh League</button>
     <button type="button" onclick="shareCurrentLeague()">Share league</button>
-    <button type="button" onclick="changeSharedTeam()">Change team</button>
+    <button type="button" class="change-team-button" onclick="changeSharedTeam()">Change team</button>
     </div>
     <div id="gameweekDeadline" hidden><strong id="deadlineHeading"></strong><time id="deadlineTime"></time><span id="deadlineRemaining"></span></div>
   </div>
@@ -768,6 +777,13 @@
   </div>
     <!-- Hidden for now; Refresh League also rebuilds an enabled Scout plan. -->
     <button id="scoutRefreshButton" type="button" onclick="loadScoutIQ()" hidden>Refresh plan</button></div>
+  <div class="scout-risk-control">
+    <label for="scoutRisk">Differential preference: <strong id="scoutRiskLabel">Balanced</strong></label>
+    <input id="scoutRisk" type="range" min="0" max="2" step="1" value="1" aria-valuetext="Balanced" oninput="previewScoutRisk()" onchange="changeScoutRisk()">
+    <div class="scout-risk-labels" aria-hidden="true"><span>Cautious</span><span>Balanced</span><span>Adventurous</span></div>
+    <p class="scout-note">Higher risk favours less-owned players among suitable options. Changes refresh Scout IQ only.</p>
+    <p id="scoutRiskSource" class="scout-note" role="status">Balanced uses the standard Scout IQ recommendations.</p>
+  </div>
   <div id="scoutHelp" class="scout-help" role="region" aria-labelledby="scoutHelpTitle" hidden>
     <strong id="scoutHelpTitle">How this recommendation works</strong>
     <div id="scoutHelpText">Enable Scout IQ Pro to see how we choose your recommendations.</div>
@@ -804,7 +820,7 @@
     </ul>
   </div>
 </div>
-  <script src="/static/scout-compare.js?v=6"></script>
+  <script src="/static/scout-compare.js?v=7"></script>
   <script>
 function toggleHelper() {
       const panel = document.getElementById('helperPanel');
@@ -1174,6 +1190,16 @@ function onLeagueChange(leagueId) {
     }
 
 
+let scoutRisk = 1;
+function previewScoutRisk(){
+ const slider=document.getElementById('scoutRisk'),label=['Cautious','Balanced','Adventurous'][Number(slider.value)];
+ document.getElementById('scoutRiskLabel').textContent=label;slider.setAttribute('aria-valuetext',label);
+}
+function changeScoutRisk(){
+ const value=Number(document.getElementById('scoutRisk').value);
+ if(value===scoutRisk)return;
+ scoutRisk=value;loadScoutIQ({riskOnly:true});
+}
 let scoutRequestId = 0;
 let scoutData = null;
 let scoutLoading = false;
@@ -1196,35 +1222,49 @@ function toggleScoutIQ() {
   else { scoutRequestId++; scoutData=null; scoutLoading=false; scoutError=''; }
   if (h2hRivalId) renderH2H();
 }
-async function loadScoutIQ() {
+async function loadScoutIQ({riskOnly=false}={}) {
   if (!document.getElementById('scoutEnabled').checked || !activeTeamId) return;
   const requestId=++scoutRequestId;
+  const requestedRisk=scoutRisk, previousData=scoutData;
   const entryId=String(activeTeamId);
   const status=document.getElementById('scoutStatus');
   document.getElementById('scoutPanel').hidden=false;
-  document.getElementById('scoutContent').innerHTML='';
-  showLoading(document.getElementById('scoutComparison'),'Loading comparison');
-  scoutData=null; scoutLoading=true; scoutError='';
-  if (h2hRivalId) renderH2H();
+  if(!riskOnly){
+    document.getElementById('scoutContent').innerHTML='';
+    showLoading(document.getElementById('scoutComparison'),'Loading comparison');
+    scoutData=null;
+  }
+  scoutLoading=true; scoutError='';
+  if (!riskOnly && h2hRivalId) renderH2H();
   showLoading(status,'Loading your Scout IQ plan');
-  loadNewsCentre();
+  if(!riskOnly)loadNewsCentre();
   try {
-    const response=await fetch(`/api/entries/${encodeURIComponent(entryId)}/scout`);
+    const query=new URLSearchParams({risk:String(requestedRisk)});
+    const league=document.getElementById('leagueSelect').value;
+    if(/^[1-9]\d*$/.test(league))query.set('league_id',league);
+    const response=await fetch(`/api/entries/${encodeURIComponent(entryId)}/scout?${query}`);
     const data=await readApiResponse(response);
     if (requestId!==scoutRequestId || entryId!==String(activeTeamId)) return;
     if (String(data.entry_id)!==entryId) throw new Error('Plan does not match the selected team.');
+    if(data.risk_preference?.level!==undefined&&data.risk_preference.level!==requestedRisk)throw new Error('Risk preference did not match. Retry your selection.');
+    if(requestedRisk!==1&&!data.risk_preference)throw new Error('Update the backend to enable differential preferences.');
     scoutData=data; scoutGwIndex=0;
+    document.getElementById('scoutRiskSource').textContent=data.risk_preference?.message||'Balanced uses the standard Scout IQ recommendations.';
     status.textContent=`GW${data.start_gw}–GW${data.end_gw} · Based on your GW${data.source_gw} published squad · ${data.fts} free transfers · £${Number(data.bank).toFixed(1)}m bank`;
     renderScoutIQ();
   } catch(error) {
     if (requestId!==scoutRequestId) return;
     scoutError=`Scout IQ could not load your plan. ${friendlyRequestError(error)}`;
     status.textContent=scoutError;
-    document.getElementById('scoutComparison').textContent=scoutError;
+    if(riskOnly&&previousData){
+      scoutData=previousData;scoutRisk=previousData.risk_preference?.level??1;
+      document.getElementById('scoutRisk').value=String(scoutRisk);previewScoutRisk();
+      document.getElementById('scoutRiskSource').textContent='Could not apply that preference. Your previous plan and comparison choices have been kept.';
+    }else document.getElementById('scoutComparison').textContent=scoutError;
   } finally {
     if (requestId===scoutRequestId) {
       scoutLoading=false;
-      if (h2hRivalId) renderH2H();
+      if (!riskOnly && h2hRivalId) renderH2H();
     }
   }
 }
