@@ -64,6 +64,17 @@ def order_candidates(candidates, risk, ownership):
     if risk == 1 or not candidates:
         return
     best = candidates[0]['rating_gain']
+    if risk == 2:
+        # Differential-first preview: prefer <=10% ownership only among moves
+        # retaining at least half the strongest eligible improvement. All normal
+        # transfer eligibility checks have already run before this ordering.
+        def adventurous_rank(move):
+            share = ownership.get(move['in_id'])
+            differential = share is not None and share <= .1
+            return (move['rating_gain'] >= best * .5, differential,
+                    move['rating_gain'], move['week_gain'])
+        candidates.sort(key=adventurous_rank, reverse=True)
+        return
     def rank(move):
         share = ownership.get(move['in_id'])
         # Missing ownership is neutral, never assumed zero-owned.

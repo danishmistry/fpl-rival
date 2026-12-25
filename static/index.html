@@ -1208,17 +1208,54 @@ let scoutGwIndex = 0;
 function scoutEscape(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
+let cancelScoutJump = null;
+function jumpToScoutWhenReady(loading) {
+  if(cancelScoutJump)cancelScoutJump();
+  let cancelled=false;
+  const panel=document.getElementById('scoutPanel');
+  const stop=()=>{
+    cancelled=true;
+    window.removeEventListener('touchstart',stop);
+    window.removeEventListener('wheel',stop);
+    window.removeEventListener('pointerdown',stop);
+    window.removeEventListener('keydown',onKey);
+    if(cancelScoutJump===stop)cancelScoutJump=null;
+  };
+  const onKey=e=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' ','Tab','Escape'].includes(e.key))stop();};
+  cancelScoutJump=stop;
+  window.addEventListener('touchstart',stop,{passive:true});
+  window.addEventListener('wheel',stop,{passive:true});
+  window.addEventListener('pointerdown',stop,{passive:true});
+  window.addEventListener('keydown',onKey);
+  const layout=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  const visible=()=>!cancelled&&!panel.hidden&&document.getElementById('scoutEnabled').checked;
+  // Repainting the table changes its mobile height. Wait before locating Scout.
+  layout().then(()=>{
+    if(visible())panel.scrollIntoView({behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+  });
+  // Loading the plan/news/H2H can move the destination after the first scroll.
+  Promise.resolve(loading).catch(()=>{}).then(layout).then(()=>{
+    if(visible()&&Math.abs(panel.getBoundingClientRect().top-16)>24)
+      panel.scrollIntoView({behavior:'auto',block:'start'});
+    stop();
+  });
+}
 function enableScoutIQ() {
   selectScoutView('plan');
-  document.getElementById('scoutEnabled').checked = true;
+  const checkbox=document.getElementById('scoutEnabled');
+  if(checkbox.checked&&scoutData){
+    document.getElementById('scoutPanel').hidden=false;
+    jumpToScoutWhenReady(Promise.resolve());return;
+  }
+  checkbox.checked=true;
   toggleScoutIQ();
-  document.getElementById('scoutPanel').scrollIntoView({behavior:'smooth',block:'start'});
 }
 function toggleScoutIQ() {
+  if(cancelScoutJump)cancelScoutJump();
   const enabled = document.getElementById('scoutEnabled').checked;
   document.getElementById('scoutPanel').hidden = !enabled;
   renderTable();
-  if (enabled) {loadScoutIQ();document.getElementById('scoutPanel').scrollIntoView({behavior:'smooth',block:'start'});}
+  if (enabled) {selectScoutView('plan');jumpToScoutWhenReady(loadScoutIQ());}
   else { scoutRequestId++; scoutData=null; scoutLoading=false; scoutError=''; }
   if (h2hRivalId) renderH2H();
 }
@@ -1237,7 +1274,7 @@ async function loadScoutIQ({riskOnly=false}={}) {
   scoutLoading=true; scoutError='';
   if (!riskOnly && h2hRivalId) renderH2H();
   showLoading(status,'Loading your Scout IQ plan');
-  if(!riskOnly)loadNewsCentre();
+  const newsReady=riskOnly?Promise.resolve():Promise.resolve(loadNewsCentre()).catch(()=>{});
   try {
     const query=new URLSearchParams({risk:String(requestedRisk)});
     const league=document.getElementById('leagueSelect').value;
@@ -1266,6 +1303,7 @@ async function loadScoutIQ({riskOnly=false}={}) {
       scoutLoading=false;
       if (!riskOnly && h2hRivalId) renderH2H();
     }
+    await newsReady;
   }
 }
 function toggleScoutHelp(force) {
