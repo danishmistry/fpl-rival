@@ -1,4 +1,4 @@
-﻿def calc_free_transfers(
+def calc_free_transfers(
     chips: list[dict],
     transfers: list[dict],
     target_gw: int,
@@ -14,7 +14,8 @@
     for gw in range(2, target_gw):
         chip = chip_map.get(gw)
         if chip in ("wildcard", "freehit"):
-            fts = min(5, fts + 1)
+            # WC/FH retain the entering balance: no spend and no extra FT.
+            continue
         else:
             used = tx_counts.get(gw, 0)
             fts = max(0, fts - used)
