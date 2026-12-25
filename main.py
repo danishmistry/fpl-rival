@@ -393,11 +393,9 @@ async def get_scout_plan(entry_id: int, risk: Annotated[int, Query(ge=0, le=2)] 
         ownership = {}
         ownership_info = {'source': 'none', 'message': 'Balanced uses the standard Scout IQ recommendations.'}
         if risk != 1:
-            from engine.scout_risk import ownership_context
-            async def risk_picks(pid, gw):
-                return await _get_cached_picks(pid, gw, False)
-            ownership, ownership_info = await ownership_context(
-                bootstrap.get('elements', []), entry_id, league_id, current, _shared_league_page, risk_picks)
+            from engine.scout_risk import global_ownership
+            ownership = global_ownership(bootstrap.get('elements', []))
+            ownership_info = {'source': 'global', 'message': 'Using global FPL ownership, independent of the selected mini-league.'}
         result = await generate_scout(bootstrap, picks, fts, start,
                                       captain_history=captain_history, last_captain_id=latest,
                                       risk=risk, ownership=ownership)

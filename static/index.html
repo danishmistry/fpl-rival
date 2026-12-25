@@ -420,6 +420,9 @@
 .scout-heading h2 { font-size:1.2rem; }
 .scout-risk-control { max-width:480px; margin:16px 0; }
 .scout-risk-control input { display:block; width:100%; margin:12px 0 6px; accent-color:var(--accent); }
+.scout-risk-heading { display:flex; align-items:center; gap:8px; }
+.scout-risk-heading button { margin:0; }
+#scoutRiskHelp[hidden] { display:none; }
 .scout-risk-labels { display:flex; justify-content:space-between; font-size:.8rem; color:var(--muted); }
 .scout-heading button { margin-top:0; }
 .scout-preview { font-size:.7rem; color:var(--accent); border:1px solid var(--accent); padding:3px 8px; border-radius:20px; }
@@ -778,10 +781,15 @@
     <!-- Hidden for now; Refresh League also rebuilds an enabled Scout plan. -->
     <button id="scoutRefreshButton" type="button" onclick="loadScoutIQ()" hidden>Refresh plan</button></div>
   <div class="scout-risk-control">
-    <label for="scoutRisk">Differential preference: <strong id="scoutRiskLabel">Balanced</strong></label>
+    <div class="scout-risk-heading"><label for="scoutRisk">Differential preference: <strong id="scoutRiskLabel">Balanced</strong></label>
+    <button type="button" id="scoutRiskHelpButton" class="th-help-btn" aria-label="About differential preference" aria-expanded="false" aria-controls="scoutRiskHelp" onclick="toggleScoutRiskHelp()">i</button></div>
+    <div id="scoutRiskHelp" class="scout-help" role="region" aria-label="About differential preference" hidden onkeydown="if(event.key==='Escape') toggleScoutRiskHelp(false)">
+      <button type="button" class="h2h-close" onclick="toggleScoutRiskHelp(false)">✕ Close</button>
+      <p class="scout-note">Higher risk favours less-owned players among suitable options. Changes refresh Scout IQ only.</p>
+      <p class="scout-note">Ownership is measured across all FPL managers, so changing mini-leagues does not change this preference. Lower ownership does not guarantee more points.</p>
+    </div>
     <input id="scoutRisk" type="range" min="0" max="2" step="1" value="1" aria-valuetext="Balanced" oninput="previewScoutRisk()" onchange="changeScoutRisk()">
     <div class="scout-risk-labels" aria-hidden="true"><span>Cautious</span><span>Balanced</span><span>Adventurous</span></div>
-    <p class="scout-note">Higher risk favours less-owned players among suitable options. Changes refresh Scout IQ only.</p>
     <p id="scoutRiskSource" class="scout-note" role="status">Balanced uses the standard Scout IQ recommendations.</p>
   </div>
   <div id="scoutHelp" class="scout-help" role="region" aria-labelledby="scoutHelpTitle" hidden>
@@ -1191,6 +1199,12 @@ function onLeagueChange(leagueId) {
 
 
 let scoutRisk = 1;
+function toggleScoutRiskHelp(force){
+ const panel=document.getElementById('scoutRiskHelp'),button=document.getElementById('scoutRiskHelpButton');
+ const open=typeof force==='boolean'?force:panel.hidden;
+ panel.hidden=!open;button.setAttribute('aria-expanded',String(open));
+ if(open)panel.querySelector('button').focus({preventScroll:true});else button.focus({preventScroll:true});
+}
 function previewScoutRisk(){
  const slider=document.getElementById('scoutRisk'),label=['Cautious','Balanced','Adventurous'][Number(slider.value)];
  document.getElementById('scoutRiskLabel').textContent=label;slider.setAttribute('aria-valuetext',label);
@@ -1277,8 +1291,6 @@ async function loadScoutIQ({riskOnly=false}={}) {
   const newsReady=riskOnly?Promise.resolve():Promise.resolve(loadNewsCentre()).catch(()=>{});
   try {
     const query=new URLSearchParams({risk:String(requestedRisk)});
-    const league=document.getElementById('leagueSelect').value;
-    if(/^[1-9]\d*$/.test(league))query.set('league_id',league);
     const response=await fetch(`/api/entries/${encodeURIComponent(entryId)}/scout?${query}`);
     const data=await readApiResponse(response);
     if (requestId!==scoutRequestId || entryId!==String(activeTeamId)) return;
