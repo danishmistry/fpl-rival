@@ -800,3 +800,38 @@ async def download_scout_archive(archive_id: str, request: Request):
         return JSONResponse(data, headers={'Cache-Control': 'no-store'})
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.get("/api/form/players")
+async def get_form_players():
+    from engine.player_outlook import catalogue
+    try:
+        return {"players": catalogue(await fpl.get_bootstrap())}
+    except Exception:
+        raise HTTPException(status_code=502, detail="Player search could not load. Please try again.")
+
+
+@app.get("/api/form/outlook")
+async def get_player_outlook(ids: str):
+    from engine.player_outlook import outlook
+    from engine.scout import public_data
+    try:
+        parts = ids.split(',')
+        if not 1 <= len(parts) <= 3 or any(not p.isdigit() for p in parts):
+            raise ValueError()
+        selected = list(dict.fromkeys(int(p) for p in parts))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Choose one to three players.")
+    try:
+        bootstrap, fixtures = await asyncio.gather(fpl.get_bootstrap(), public_data('fixtures/'))
+        elements = {p['id']: p for p in bootstrap.get('elements', [])}
+        if any(pid not in elements for pid in selected):
+            raise HTTPException(status_code=400, detail="A selected player is no longer available.")
+        summaries = await asyncio.gather(*(public_data(f'element-summary/{pid}/') for pid in selected), return_exceptions=True)
+        return {"players": [outlook(bootstrap, fixtures, elements[pid], summary)
+                if isinstance(summary, dict) else {"id": pid, "error": "History unavailable. Please retry."}
+                for pid, summary in zip(selected, summaries)]}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=502, detail="Player outlook could not load. Please try again.")

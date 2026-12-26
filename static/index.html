@@ -615,6 +615,17 @@
 .compare-editor .compare-player-actions .h2h-close { background:transparent; color:var(--muted); padding:4px; }
 @media(max-width:600px) { .compare-pitch { padding:12px 5px; } .compare-pitch-row { gap:4px; } .compare-editor .compare-player { padding:8px 2px; min-height:80px; } .compare-player .compare-player-name { font-size:.66rem; } .compare-player small { font-size:.6rem; } .compare-editor .compare-match { flex-wrap:wrap; gap:6px; } }
 
+
+#scoutFormView[hidden]{display:none}
+#scoutFormView input{display:block;width:100%;box-sizing:border-box;background:#141b2b;color:var(--text);border:1px solid #303849;border-radius:8px;padding:12px;margin:8px 0}
+.outlook-results{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;max-height:250px;overflow:auto;margin:12px 0}
+.outlook-results button{display:flex;align-items:center;gap:10px;width:100%;background:#141b2b;color:var(--text);border:1px solid #303849;text-align:left;font-size:14px}
+.outlook-results button span:last-child{margin-left:auto;white-space:nowrap}
+.outlook-selected{display:flex;flex-wrap:wrap;gap:8px}.outlook-selected button{border:2px solid}
+.outlook-scroll{overflow:auto;margin-top:16px}.outlook-scroll svg{min-width:760px;width:100%;display:block}
+.outlook-data{padding:12px 0;border-top:1px solid #303849}.outlook-data summary{cursor:pointer;font-weight:600}
+.outlook-data table{width:100%;min-width:650px;border-collapse:collapse}.outlook-data th,.outlook-data td{padding:10px;text-align:left;border-bottom:1px solid #303849}
+.outlook-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 </style>
 </head>
 <body>
@@ -809,7 +820,9 @@
   <div class="scout-view-tabs" role="tablist" aria-label="Scout IQ views">
     <button type="button" id="scoutPlanTab" role="tab" aria-selected="true" aria-controls="scoutContent" onclick="selectScoutView('plan')" onkeydown="scoutViewKey(event,'plan')">Scout IQ</button>
     <button type="button" id="scoutCompareTab" role="tab" aria-selected="false" aria-controls="scoutCompareView" tabindex="-1" onclick="selectScoutView('compare')" onkeydown="scoutViewKey(event,'compare')">Compare your options</button>
+    <button type="button" id="scoutFormTab" role="tab" aria-selected="false" aria-controls="scoutFormView" tabindex="-1" onclick="selectScoutView('form')" onkeydown="scoutViewKey(event,'form')">Form &amp; outlook</button>
   </div>
+  <div id="scoutFormView" role="tabpanel" aria-labelledby="scoutFormTab" hidden></div>
   <div id="scoutContent" role="tabpanel" aria-labelledby="scoutPlanTab"></div>
   <div id="scoutCompareView" role="tabpanel" aria-labelledby="scoutCompareTab" hidden><div id="scoutComparison"></div></div>
 </section>
@@ -832,6 +845,7 @@
   </div>
 </div>
   <script src="/static/scout-compare.js?v=7"></script>
+  <script src="/static/player-outlook.js?v=1"></script>
   <script>
 function toggleHelper() {
       const panel = document.getElementById('helperPanel');
@@ -1525,8 +1539,9 @@ async function saveScoutFeedback(event, form) {
 
 let scoutView='plan';
 function selectScoutView(view) {
-  scoutView=view==='compare'?'compare':'plan';
-  for(const [name,tab,panel] of [['plan','scoutPlanTab','scoutContent'],['compare','scoutCompareTab','scoutCompareView']]) {
+  scoutView=['compare','form'].includes(view)?view:'plan';
+  if(scoutView==='form' && window.PlayerOutlook) PlayerOutlook.mount();
+  for(const [name,tab,panel] of [['plan','scoutPlanTab','scoutContent'],['compare','scoutCompareTab','scoutCompareView'],['form','scoutFormTab','scoutFormView']]) {
     const button=document.getElementById(tab),body=document.getElementById(panel);
     if(button){button.setAttribute('aria-selected',String(name===scoutView));button.tabIndex=name===scoutView?0:-1;}
     if(body)body.hidden=name!==scoutView;
@@ -1535,8 +1550,9 @@ function selectScoutView(view) {
 function scoutViewKey(event,view) {
   if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
   event.preventDefault();
-  const next=event.key==='Home'?'plan':event.key==='End'?'compare':view==='plan'?'compare':'plan';
-  selectScoutView(next);document.getElementById(next==='plan'?'scoutPlanTab':'scoutCompareTab').focus({preventScroll:true});
+  const views=['plan','compare','form'];
+  const next=event.key==='Home'?'plan':event.key==='End'?'form':views[(views.indexOf(view)+(event.key==='ArrowRight'?1:2))%3];
+  selectScoutView(next);document.getElementById(next==='plan'?'scoutPlanTab':next==='compare'?'scoutCompareTab':'scoutFormTab').focus({preventScroll:true});
 }
 function renderScoutIQ() {
   if (!scoutData) return;
