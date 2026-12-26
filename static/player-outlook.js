@@ -21,10 +21,11 @@
     const series=results.filter(r=>!r.error), weeks=[...new Set(series.flatMap(r=>[...r.history,...r.forecast].map(x=>x.gw)))].sort((a,b)=>a-b);
     if(!weeks.length)return '';
     const nums=series.flatMap(r=>[...r.history.flatMap(x=>[x.points,x.trend]),...r.forecast.map(x=>x.points)]).filter(n=>n!=null);
-    const lo=Math.min(0,...nums),hi=Math.max(5,...nums)+1,W=960,H=310,left=45,right=940,top=20,bottom=265;
+    const lo=Math.min(0,...nums),hi=Math.max(5,...nums)+1,W=960,H=340,left=70,right=940,top=20,bottom=265;
     const x=gw=>left+(weeks.indexOf(gw)+.5)*(right-left)/weeks.length,y=n=>bottom-(n-lo)/(hi-lo)*(bottom-top);
-    let svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Actual points, rolling three-gameweek trend and experimental future points. Full values are in the tables below.">`;
-    for(let i=0;i<=4;i++){const n=lo+(hi-lo)*i/4;svg+=`<line x1="${left}" y1="${y(n)}" x2="${right}" y2="${y(n)}" stroke="#374151"/><text x="5" y="${y(n)+4}" fill="currentColor">${n.toFixed(1)}</text>`;}
+    let svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Horizontal axis: Gameweek. Vertical axis: FPL points. Actual points, rolling three-gameweek trend and experimental future points. Full values are in the tables below.">`;
+    for(let i=0;i<=4;i++){const n=lo+(hi-lo)*i/4;svg+=`<line x1="${left}" y1="${y(n)}" x2="${right}" y2="${y(n)}" stroke="#374151"/><text x="58" text-anchor="end" y="${y(n)+4}" fill="currentColor">${n.toFixed(1)}</text>`;}
+    svg+=`<text x="${(left+right)/2}" y="325" text-anchor="middle" fill="currentColor" font-size="14">Gameweek</text><text transform="translate(18 ${(top+bottom)/2}) rotate(-90)" text-anchor="middle" fill="currentColor" font-size="14">FPL points</text>`;
     const first=series.flatMap(r=>r.forecast.map(v=>v.gw)).sort((a,b)=>a-b)[0];
     if(first!=null)svg+=`<line x1="${x(first)-(right-left)/weeks.length/2}" x2="${x(first)-(right-left)/weeks.length/2}" y1="10" y2="${bottom}" stroke="#aaa" stroke-dasharray="4 4"/>`;
     weeks.forEach(gw=>svg+=`<text x="${x(gw)}" y="290" text-anchor="middle" fill="currentColor" font-size="12">GW${gw}</text>`);
